@@ -320,3 +320,20 @@ test('contextWindowChoices filters by model ceiling', async () => {
     }
   }
 })
+
+test('permissionDecision follows the selected mode', async () => {
+  const { permissionDecision } = await import('../index.js')
+  // acceptEdits: edits allowed, commands denied with an actionable reason
+  assert.ok(permissionDecision('acceptEdits', 'Write').allow)
+  assert.ok(permissionDecision('acceptEdits', 'Read').allow)
+  const bashDenied = permissionDecision('acceptEdits', 'Bash')
+  assert.equal(bashDenied.allow, false)
+  assert.ok(bashDenied.message.includes('bypassPermissions'))
+  // bypassPermissions: everything allowed
+  assert.ok(permissionDecision('bypassPermissions', 'Bash').allow)
+  // default/dontAsk/plan: unattended, nothing that needs a prompt
+  for (const mode of ['default', 'dontAsk', 'plan']) {
+    assert.equal(permissionDecision(mode, 'Write').allow, false, mode)
+    assert.equal(permissionDecision(mode, 'Bash').allow, false, mode)
+  }
+})

@@ -79,6 +79,38 @@ async function loadQuery() {
   }
 }
 
+/**
+ * Tools whose file changes `acceptEdits` may auto-approve, matching the CLI's
+ * own acceptEdits semantics. Command tools never qualify; an unattended run
+ * has nobody to ask, so denials carry a reason the parent can act on.
+ */
+const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
+const COMMAND_TOOLS = new Set(['Bash', 'PowerShell', 'BashOutput', 'KillShell'])
+
+/**
+ * Resolve a permission request the way the selected permissionMode implies.
+ * @param {string} permissionMode - The run's permission mode.
+ * @param {string} toolName - The tool the child wants to use.
+ * @returns {{allow: boolean, message?: string}} The decision.
+ */
+export function permissionDecision(permissionMode, toolName) {
+  if (permissionMode === 'bypassPermissions') return { allow: true }
+  if (permissionMode === 'acceptEdits') {
+    if (EDIT_TOOLS.has(toolName) || !COMMAND_TOOLS.has(toolName)) return { allow: true }
+    return {
+      allow: false,
+      message: `${toolName} needs a permission prompt and this run is unattended `
+        + '(acceptEdits auto-approves file edits only). Switch the provider to '
+        + 'bypassPermissions on the settings page to allow commands.',
+    }
+  }
+  return {
+    allow: false,
+    message: `${toolName} needs a permission prompt under ${permissionMode} and `
+      + 'this run is unattended. acceptEdits or bypassPermissions allow more.',
+  }
+}
+
 /** Validate a child working directory before crossing the process boundary. */
 function assertUsableCwd(cwd) {
   if (!isAbsolute(cwd)) {
@@ -242,10 +274,20 @@ export function apply(ctx, raw) {
       // swallows the rejection in that window so it cannot go unhandled.
       void timeout.catch(() => {})
 
+      // The SDK denies every permission request when no handler is provided —
+      // even the file edits acceptEdits is supposed to auto-approve. Own the
+      // decision here so the mode's semantics are explicit and testable.
+      const canUseTool = async (toolName) => {
+        const decision = permissionDecision(runConfig.permissionMode, toolName)
+        return decision.allow
+          ? { behavior: 'allow' }
+          : { behavior: 'deny', message: decision.message }
+      }
       const options = {
         abortController: controller,
         cwd,
         permissionMode: runConfig.permissionMode,
+        canUseTool,
         tools: toolList(runConfig.tools),
         persistSession: false,
         // Browser mode delegates authentication to the CLI's keyring token:
