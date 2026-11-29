@@ -26,11 +26,16 @@ window.__ModuleLoader__.load({
         bin: 'Executable',
         binHint: 'A command on PATH or an absolute path.',
         model: 'Default model',
-        modelHint: 'Leave empty to use the CLI default.',
+        modelHint: 'Read from the CLI catalogue; reload to refresh.',
+        modelRefresh: 'Reload',
+        modelLoading: 'Reading the model catalogue…',
+        modelEmpty: 'No models found; type an id instead.',
+        modelCustom: 'Type a model id manually',
+        modelDefault: 'CLI default model',
         reasoning: 'Thinking budget',
-        reasoningHint: 'MAX_THINKING_TOKENS',
+        reasoningHint: 'Passed as --effort.',
         context: 'Context window',
-        contextHint: 'CODEBUDDY_AUTO_COMPACT_WINDOW',
+        contextHint: 'Passed as --autocompact; the CLI clamps to 100k–1M.',
         region: 'Region',
         getKey: 'Get a key',
         authHintEndpoint: 'This region also needs the enterprise service address, otherwise requests cannot reach it.',
@@ -74,11 +79,16 @@ window.__ModuleLoader__.load({
         bin: '可执行文件',
         binHint: 'PATH 中的命令名，或绝对路径。',
         model: '默认模型',
-        modelHint: '留空则使用 CLI 默认模型。',
+        modelHint: '从 CLI 模型目录读取，可点「重新读取」刷新。',
+        modelRefresh: '重新读取',
+        modelLoading: '正在读取模型目录…',
+        modelEmpty: '未发现模型，可直接手填 id。',
+        modelCustom: '手动输入模型 id',
+        modelDefault: 'CLI 默认模型',
         reasoning: '思考等级',
-        reasoningHint: 'MAX_THINKING_TOKENS',
+        reasoningHint: 'Passed as --effort.',
         context: '上下文大小',
-        contextHint: 'CODEBUDDY_AUTO_COMPACT_WINDOW',
+        contextHint: 'Passed as --autocompact; the CLI clamps to 100k–1M.',
         region: '服务区域',
         getKey: '获取密钥',
         authHintEndpoint: '该区域还需填写企业服务地址，否则请求无法指向企业服务。',
@@ -113,6 +123,31 @@ window.__ModuleLoader__.load({
      * variable is unset, which is how the overseas service is selected.
      */
     const REGION_KEY = 'CODEBUDDY_INTERNET_ENVIRONMENT'
+
+    /** Reasoning-effort levels the CLI accepts for `--effort`. */
+    const EFFORTS = [
+      { value: '', zh: '跟随模型默认', en: 'Model default' },
+      { value: 'minimal', zh: 'minimal — 最少', en: 'minimal' },
+      { value: 'low', zh: 'low — 低', en: 'low' },
+      { value: 'medium', zh: 'medium — 中', en: 'medium' },
+      { value: 'high', zh: 'high — 高', en: 'high' },
+      { value: 'xhigh', zh: 'xhigh — 很高', en: 'xhigh' },
+      { value: 'max', zh: 'max — 最高', en: 'max' },
+    ]
+
+    /**
+     * Auto-compact windows offered for `--autocompact`. The CLI clamps to
+     * 100k-1M, so the list stays inside that range.
+     */
+    const CONTEXT_WINDOWS = [
+      { value: '', zh: '跟随模型窗口', en: 'Model window' },
+      { value: 'auto', zh: 'auto（自动）', en: 'auto' },
+      { value: '200k', zh: '200k', en: '200k' },
+      { value: '400k', zh: '400k', en: '400k' },
+      { value: '600k', zh: '600k', en: '600k' },
+      { value: '800k', zh: '800k', en: '800k' },
+      { value: '1m', zh: '1m（上限）', en: '1m (maximum)' },
+    ]
 
     /**
      * Every region the CLI distinguishes, with the credentials that region
@@ -379,6 +414,64 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /* ---- the model picker ----------------------------------------------- */
+
+    /**
+     * The default model, chosen from the catalogue the CLI itself reads.
+     * A model the catalogue does not know can still be typed, because the
+     * catalogue only lists what this machine has configured.
+     */
+    function ModelPicker({ t, zh, value, models, loading, onReload, onChange }) {
+      const [manual, setManual] = useState(false)
+      const known = models.some(model => model.id === value)
+      const editing = manual || (value !== '' && !known)
+      const selected = models.find(model => model.id === value)
+
+      const describe = (model) => {
+        const bits = []
+        if (model.vendor) bits.push(model.vendor)
+        if (model.maxInputTokens) {
+          // 1M is the round number a catalogue usually means; rounding to 1049k
+          // would read as a typo.
+          const tokens = model.maxInputTokens
+          bits.push(tokens >= 1_000_000 ? `${+(tokens / 1_048_576).toFixed(1)}M ctx` : `${Math.round(tokens / 1000)}k ctx`)
+        }
+        if (model.reasoning) bits.push('reasoning')
+        return bits.join(' · ')
+      }
+
+      if (editing) {
+        return h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+          h('input', {
+            style: S.input, value, spellCheck: false, placeholder: 'model id',
+            onChange: e => onChange(e.target.value),
+          }),
+          h('button', {
+            type: 'button', style: S.btnSmall,
+            onClick: () => { setManual(false); if (!known) onChange('') },
+          }, t.modelRefresh),
+        )
+      }
+
+      return h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+        h('select', {
+          style: S.select, value,
+          onChange: e => {
+            if (e.target.value === '__manual__') { setManual(true); return }
+            onChange(e.target.value)
+          },
+        },
+          h('option', { value: '' }, loading ? t.modelLoading : models.length === 0 ? t.modelEmpty : t.modelDefault),
+          models.map(model => h('option', { key: `${model.id}-${model.maxInputTokens ?? ''}`, value: model.id },
+            describe(model) === '' ? model.name : `${model.name} — ${describe(model)}`)),
+          h('option', { value: '__manual__' }, t.modelCustom),
+        ),
+        h('button', { type: 'button', style: S.btnSmall, onClick: onReload, disabled: loading },
+          loading ? '…' : t.modelRefresh),
+        selected === undefined ? null : null,
+      )
+    }
+
     /* ---- the tool picker ----------------------------------------------- */
 
     /**
@@ -511,6 +604,19 @@ window.__ModuleLoader__.load({
       const [probe, setProbe] = useState(null)
       const [probing, setProbing] = useState(false)
       const [newKey, setNewKey] = useState('')
+      const [catalog, setCatalog] = useState({ models: [], loading: true })
+
+      const loadModels = useCallback(async () => {
+        setCatalog(prev => ({ ...prev, loading: true }))
+        try {
+          const body = await jsonFetch('/models', { method: 'POST' })
+          setCatalog({ models: body.models ?? [], loading: false })
+        } catch {
+          setCatalog({ models: [], loading: false })
+        }
+      }, [])
+
+      useEffect(() => { void loadModels() }, [loadModels])
 
       useEffect(() => {
         let cancelled = false
@@ -600,24 +706,28 @@ window.__ModuleLoader__.load({
               })),
             h('div', { style: S.divider }),
             h(Row, { label: t.model, hint: t.modelHint },
-              h('input', {
-                style: S.input, value: form.model, spellCheck: false, placeholder: '—',
-                onChange: e => setField('model', e.target.value),
+              h(ModelPicker, {
+                t, zh,
+                value: form.model,
+                models: catalog.models,
+                loading: catalog.loading,
+                onReload: loadModels,
+                onChange: next => setField('model', next),
               })),
             h('div', { style: S.divider }),
             h(Row, { label: t.reasoning, hint: t.reasoningHint },
-              h('input', {
-                style: S.input, inputMode: 'numeric', placeholder: '—',
-                value: form.env.MAX_THINKING_TOKENS ?? '',
-                onChange: e => setEnv('MAX_THINKING_TOKENS', e.target.value),
-              })),
+              h('select', {
+                style: S.select, value: form.effort ?? '',
+                onChange: e => setField('effort', e.target.value),
+              }, EFFORTS.map(item => h('option', { key: item.value || 'default', value: item.value },
+                zh ? item.zh : item.en)))),
             h('div', { style: S.divider }),
             h(Row, { label: t.context, hint: t.contextHint },
-              h('input', {
-                style: S.input, inputMode: 'numeric', placeholder: '—',
-                value: form.env.CODEBUDDY_AUTO_COMPACT_WINDOW ?? '',
-                onChange: e => setEnv('CODEBUDDY_AUTO_COMPACT_WINDOW', e.target.value),
-              })),
+              h('select', {
+                style: S.select, value: form.contextWindow ?? '',
+                onChange: e => setField('contextWindow', e.target.value),
+              }, CONTEXT_WINDOWS.map(item => h('option', { key: item.value || 'default', value: item.value },
+                zh ? item.zh : item.en)))),
           ),
         ),
 

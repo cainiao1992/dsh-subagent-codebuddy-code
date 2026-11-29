@@ -41,6 +41,70 @@ export const PERMISSION_MODES = [
 ]
 
 /**
+ * Read the model catalogue the CLI itself would use: the user's
+ * `models.json` when present, merged with the names the user has already
+ * selected in `settings.json` (built-in models that file never lists).
+ * A missing or malformed file yields an empty catalogue instead of failing
+ * the page — the CLI remains authoritative at run time.
+ * @returns {Promise<{models: object[], source: string[]}>} Catalogue and the files it came from.
+ */
+export async function readModelCatalog() {
+  const { readFile } = await import('node:fs/promises')
+  const { homedir } = await import('node:os')
+  const { join } = await import('node:path')
+  const home = process.env.CODEBUDDY_CONFIG_DIR || join(homedir(), '.codebuddy')
+  const sources = []
+  const models = []
+  const seen = new Set()
+
+  const add = (model) => {
+    const key = `${model.id}\u0000${model.maxInputTokens ?? ''}`
+    if (seen.has(key)) return
+    seen.add(key)
+    models.push(model)
+  }
+
+  try {
+    const raw = await readFile(join(home, 'models.json'), 'utf8')
+    const parsed = JSON.parse(raw)
+    for (const model of parsed?.models ?? []) {
+      if (typeof model?.id !== 'string' || model.id === '') continue
+      add({
+        id: model.id,
+        name: typeof model.name === 'string' && model.name !== '' ? model.name : model.id,
+        vendor: typeof model.vendor === 'string' ? model.vendor : undefined,
+        maxInputTokens: Number.isFinite(model.maxInputTokens) ? model.maxInputTokens : undefined,
+        maxOutputTokens: Number.isFinite(model.maxOutputTokens) ? model.maxOutputTokens : undefined,
+        reasoning: model.supportsReasoning === true,
+        defaultEffort: typeof model.reasoning?.defaultEffort === 'string' ? model.reasoning.defaultEffort : undefined,
+        custom: true,
+      })
+    }
+    sources.push(join(home, 'models.json'))
+  } catch {
+    // A user with no custom models has no file; that is not an error.
+  }
+
+  try {
+    const raw = await readFile(join(home, 'settings.json'), 'utf8')
+    const parsed = JSON.parse(raw)
+    const known = new Set(models.map(model => model.id))
+    const named = [parsed?.model, ...Object.values(parsed?.variantModels ?? {})]
+      .filter(value => typeof value === 'string' && value !== '')
+    for (const id of named) {
+      if (known.has(id)) continue
+      known.add(id)
+      add({ id, name: id, custom: false })
+    }
+    sources.push(join(home, 'settings.json'))
+  } catch {
+    // Same: an unreadable settings file only means fewer suggestions.
+  }
+
+  return { models, source: sources, selected: undefined }
+}
+
+/**
  * Write one JSON response.
  * @param {object} res - Node response.
  * @param {number} status - HTTP status.
@@ -95,6 +159,8 @@ function settingsOf(config) {
     model: config.model,
     permissionMode: config.permissionMode,
     tools: config.tools,
+    effort: config.effort,
+    contextWindow: config.contextWindow,
     timeoutMs: config.timeoutMs,
     env: config.env,
   }
@@ -111,7 +177,7 @@ export function settingsPatch(body, current) {
     throw new Error('settings payload must be an object')
   }
   const patch = {}
-  for (const key of ['bin', 'model', 'permissionMode', 'tools']) {
+  for (const key of ['bin', 'model', 'permissionMode', 'tools', 'effort', 'contextWindow']) {
     if (body[key] === undefined) continue
     if (typeof body[key] !== 'string') throw new Error(`${key} must be a string`)
     patch[key] = body[key]
@@ -244,6 +310,16 @@ export function registerSettingsRoutes(webCtx, parts) {
     const patch = settingsPatch(body, current)
     const next = await parts.persist(patch)
     sendJson(res, 200, { settings: settingsOf(next) })
+  })
+
+  route('/models', async (req, res) => {
+    if (req.method !== 'POST') {
+      sendJson(res, 405, { error: 'method not allowed' })
+      return
+    }
+    const catalog = await parts.models()
+    const current = parts.current()
+    sendJson(res, 200, { ...catalog, currentModel: current.model })
   })
 
   route('/probe', async (req, res) => {

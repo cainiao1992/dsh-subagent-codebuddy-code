@@ -10,7 +10,7 @@
 import { randomUUID } from 'node:crypto'
 import { accessSync, constants, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
-import { probeEnvironment, registerSettingsRoutes } from './settings.js'
+import { probeEnvironment, readModelCatalog, registerSettingsRoutes } from './settings.js'
 
 export const name = 'subagent-codebuddy-code'
 export const inject = ['subagents', 'subprocess']
@@ -25,6 +25,9 @@ const DEFAULT_PERMISSION_MODE = 'dontAsk'
 // that delegates a task generally expects the child to be able to act, so the
 // provider starts permissive and lets the settings page narrow it.
 const DEFAULT_TOOLS = 'default'
+const DEFAULT_EFFORT = ''
+const DEFAULT_CONTEXT_WINDOW = ''
+const EFFORTS = new Set(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
 const DEFAULT_TIMEOUT_MS = 600_000
 const DEFAULT_DISPOSE_GRACE_MS = 3_000
 const DEFAULT_MAX_STDOUT_BYTES = 8 * 1024 * 1024
@@ -82,6 +85,8 @@ function resolveConfig(raw) {
     model: value.model ?? DEFAULT_MODEL,
     permissionMode: value.permissionMode ?? DEFAULT_PERMISSION_MODE,
     tools: value.tools ?? DEFAULT_TOOLS,
+    effort: value.effort ?? DEFAULT_EFFORT,
+    contextWindow: value.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
     extraArgs: value.extraArgs ?? [],
     env: value.env ?? {},
     timeoutMs: value.timeoutMs ?? DEFAULT_TIMEOUT_MS,
@@ -95,6 +100,12 @@ function resolveConfig(raw) {
     if (typeof item !== 'string' || item.length === 0) {
       throw new Error(`subagent-codebuddy-code: ${key} must be a non-empty string`)
     }
+  }
+  if (config.effort !== '' && !EFFORTS.has(config.effort)) {
+    throw new Error(`subagent-codebuddy-code: unsupported effort: ${config.effort}`)
+  }
+  if (config.contextWindow !== '' && !/^(auto|\d+[kKmM]?)$/.test(config.contextWindow)) {
+    throw new Error('subagent-codebuddy-code: contextWindow must be "auto" or a token count like 400k')
   }
   for (const [key, item] of Object.entries({ model: config.model, tools: config.tools })) {
     if (typeof item !== 'string') {
@@ -284,6 +295,8 @@ function buildArgv(base, config) {
     '--tools', config.tools,
     '--no-session-persistence',
     ...config.model === '' ? [] : ['--model', config.model],
+    ...config.effort === '' ? [] : ['--effort', config.effort],
+    ...config.contextWindow === '' ? [] : ['--autocompact', config.contextWindow],
     ...config.extraArgs,
   ]
 }
@@ -340,6 +353,7 @@ export function apply(ctx, raw) {
     current: currentConfig,
     persist,
     probe: signal => probeEnvironment(ctx, current, signal),
+    models: () => readModelCatalog(),
     logger: (format, ...args) => {
       try {
         ctx.logger?.warn?.(format, ...args)
