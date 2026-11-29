@@ -193,7 +193,13 @@ test('resolveBundledCli finds the payload or reports clearly', () => {
     assert.ok(path.endsWith('cli/bin/codebuddy'))
     assert.ok(sdkRoot.includes('@tencent-ai/agent-sdk'))
   } else {
-    assert.ok(described.error.includes('reinstall'))
+    // Either form is acceptable: the package is absent, or its payload is.
+    assert.ok(
+      described.error.includes('reinstall')
+      || described.error.includes('no cli/bin/codebuddy found')
+      || described.error.includes('cannot locate'),
+      described.error,
+    )
   }
 })
 
