@@ -31,6 +31,7 @@ window.__ModuleLoader__.load({
         reasoningHint: 'MAX_THINKING_TOKENS',
         context: 'Context window',
         contextHint: 'CODEBUDDY_AUTO_COMPACT_WINDOW',
+        region: 'Region',
         authTitle: 'Login and authentication',
         authHint: 'Passed to the child process. Non-interactive runs always use CODEBUDDY_API_KEY.',
         envTitle: 'Environment variables',
@@ -71,6 +72,7 @@ window.__ModuleLoader__.load({
         reasoningHint: 'MAX_THINKING_TOKENS',
         context: '上下文大小',
         contextHint: 'CODEBUDDY_AUTO_COMPACT_WINDOW',
+        region: '服务区域',
         authTitle: '🔐 登录认证',
         authHint: '注入子进程；非交互模式始终使用 CODEBUDDY_API_KEY。',
         envTitle: '环境变量',
@@ -92,12 +94,26 @@ window.__ModuleLoader__.load({
       },
     }
 
+    /**
+     * The deployment region the CLI talks to. An empty value means the
+     * variable is unset, which is how the overseas service is selected.
+     */
+    const REGIONS = [
+      { value: '', zh: '海外版（默认）', en: 'Overseas (default)', zhHint: '不设置，连接海外服务', enHint: 'Unset: connects to the overseas service' },
+      { value: 'internal', zh: '中国版', en: 'China', zhHint: '连接中国区服务', enHint: 'Connects to the China region' },
+      { value: 'ioa', zh: 'iOA 版', en: 'iOA', zhHint: '连接腾讯 iOA 内网服务', enHint: 'Connects to the Tencent iOA intranet' },
+      { value: 'cloudhosted', zh: '专享版', en: 'Dedicated', zhHint: '连接腾讯代运维的企业实例', enHint: 'Connects to a Tencent-operated enterprise instance' },
+      { value: 'selfhosted', zh: '私有化部署', en: 'Self-hosted', zhHint: '连接客户自建的企业服务', enHint: 'Connects to a customer-run enterprise service' },
+    ]
+
+    const REGION_KEY = 'CODEBUDDY_INTERNET_ENVIRONMENT'
+
+    // The remaining authentication entries stay free-text.
     const AUTH_ENV = [
       ['CODEBUDDY_API_KEY', 'API key', '密码', true],
       ['CODEBUDDY_AUTH_TOKEN', 'Platform token', '平台令牌', true],
       ['CODEBUDDY_CUSTOM_HEADERS', 'Name: Value, newline-separated', 'Name: Value，换行分隔', false],
       ['CODEBUDDY_BASE_URL', 'Gateway or proxy endpoint', '企业网关或代理地址', false],
-      ['CODEBUDDY_INTERNET_ENVIRONMENT', 'internal / ioa', 'internal / ioa', false],
     ]
 
     /* ---- styles, in one place so every row shares the host rhythm ------- */
@@ -287,7 +303,7 @@ window.__ModuleLoader__.load({
       }
 
       const customKeys = Object.keys(form.env)
-        .filter(k => !AUTH_ENV.some(([name]) => name === k)).sort()
+        .filter(k => k !== REGION_KEY && !AUTH_ENV.some(([name]) => name === k)).sort()
       const probeOk = probe?.ready === true
       const viaText = probe === null ? null
         : probe.via === 'path' ? t.viaPath
@@ -354,6 +370,20 @@ window.__ModuleLoader__.load({
 
         h(Section, { title: t.authTitle, hint: t.authHint },
           h('div', { style: S.panel },
+            // Region first: it decides which service every other credential
+            // below is talking to, and the CLI reads it as an ordinary
+            // environment variable, so it writes into the same map.
+            h(Row, {
+              label: t.region,
+              hint: (REGIONS.find(r => r.value === (form.env[REGION_KEY] ?? ''))
+                ?? REGIONS[0])[t === COPY.zh ? 'zhHint' : 'enHint'],
+            }, h('select', {
+              style: S.select,
+              value: form.env[REGION_KEY] ?? '',
+              onChange: e => setEnv(REGION_KEY, e.target.value),
+            }, REGIONS.map(region => h('option', { key: region.value || 'default', value: region.value },
+              t === COPY.zh ? region.zh : region.en)))),
+            h('div', { style: S.divider }),
             AUTH_ENV.map(([key, enHint, zhHint, secret], index) => [
               index === 0 ? null : h('div', { key: `${key}-d`, style: S.divider }),
               h(Row, {
