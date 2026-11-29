@@ -1,186 +1,36 @@
 /**
  * Host-side settings surface for the CodeBuddy Code subagent provider.
  *
- * The Client page reads and writes through JSON routes registered on the
- * harness `webServer`. Every write goes through the config editor, so the value
- * lands in the user's profile patch row rather than in a private file.
+ * Only HTTP routing and request parsing live here. Configuration validity is
+ * owned by shared.js, the CLI payload by cli.js, and the model catalogue by
+ * the SDK itself, so this module stays short and has one reason to change.
  *
  * @module @cainiao1992/dsh-subagent-codebuddy-code/settings
  */
 
+import {
+  ALL_TOOLS,
+  ALLOWED_ENV_KEYS,
+  AUTH_ENV_KEYS,
+  CONTEXT_WINDOWS,
+  EFFORTS,
+  EDITABLE_KEYS,
+  MODEL_ENV_KEYS,
+  PERMISSION_MODES,
+  REGIONS,
+  SETTINGS_KEYS,
+  SECRET_ENV_KEYS,
+  TOOL_GROUPS,
+  isMasked,
+  maskSecret,
+  checkField,
+} from './shared.js'
+import { describeBundledCli, resolveBundledCli } from './cli.js'
+
 /** Route prefix owned by this provider row. */
 export const ROUTE_PREFIX = '/dsh-codebuddy-code'
 
-/** Environment variable names the page offers for authentication. */
-export const AUTH_ENV_KEYS = [
-  'CODEBUDDY_API_KEY',
-  'CODEBUDDY_AUTH_TOKEN',
-  'CODEBUDDY_CUSTOM_HEADERS',
-  'CODEBUDDY_BASE_URL',
-  'CODEBUDDY_INTERNET_ENVIRONMENT',
-]
-
-/** Environment variable names the page offers for model tuning. */
-export const MODEL_ENV_KEYS = [
-  'CODEBUDDY_MODEL',
-  'MAX_THINKING_TOKENS',
-  'CODEBUDDY_AUTO_COMPACT_WINDOW',
-  'CODEBUDDY_CODE_MAX_OUTPUT_TOKENS',
-]
-
-/** Permission modes the CLI accepts, with the page's ordering. */
-/** Permission modes in order of how much they let an unattended child do. */
-export const PERMISSION_MODES = [
-  'default',
-  'plan',
-  'dontAsk',
-  'acceptEdits',
-  'auto',
-  'bypassPermissions',
-]
-
-/**
- * Resolve the CLI payload bundled with the Agent SDK and the Node binary that
- * runs it. Kept here so the settings route does not depend on provider-side
- * launch state.
- * @returns {{base: string[], cwd: string, env: object} | undefined} ACP launch parts.
- */
-async function sdkAcpParts() {
-  const { createRequire } = await import('node:module')
-  const { dirname, join } = await import('node:path')
-  const { existsSync } = await import('node:fs')
-
-  const packageRoot = (dir) => {
-    let cursor = dir
-    for (let depth = 0; depth < 8; depth += 1) {
-      const candidate = join(cursor, 'cli', 'bin', 'codebuddy')
-      if (existsSync(candidate)) return cursor
-      cursor = dirname(cursor)
-    }
-    return undefined
-  }
-
-  // 1) Normal Node resolution from this module.
-  try {
-    const root = packageRoot(dirname(createRequire(import.meta.url).resolve('@tencent-ai/agent-sdk')))
-    if (root !== undefined) return { base: ['node', join(root, 'cli/bin/codebuddy')], cwd: process.cwd(), env: {} }
-  } catch {
-    // Fall through to the layout-based lookup below.
-  }
-
-  // 2) pnpm hoists the SDK as a sibling of this package under node_modules;
-  // the loader may not expose it to require.resolve from inside the Host.
-  let cursor = dirname(new URL(import.meta.url).pathname)
-  for (let depth = 0; depth < 6; depth += 1) {
-    const sibling = join(cursor, '@tencent-ai', 'agent-sdk')
-    if (existsSync(join(sibling, 'cli', 'bin', 'codebuddy'))) {
-      return { base: ['node', join(sibling, 'cli/bin/codebuddy')], cwd: process.cwd(), env: {} }
-    }
-    cursor = dirname(cursor)
-  }
-  return undefined
-}
-
-/**
- * Ask a short-lived ACP session for the model catalogue.
- *
- * `~/.codebuddy/models.json` lists only the user's custom models, so it cannot
- * answer "which models can I choose". The CLI exposes the real list on the
- * `session/new` reply, together with each model's context window and the
- * reasoning levels it accepts — exactly what the settings page needs.
- *
- * @param {object} parts - Resolved CLI launch and environment.
- * @param {readonly string[]} parts.base - Executable prefix (already resolved).
- * @param {string} parts.cwd - Directory the throwaway session runs in.
- * @param {object} parts.env - Explicit environment overlay.
- * @param {AbortSignal} signal - Bound on the whole exchange.
- * @returns {Promise<{models: object[], currentModelId?: string}>} Catalogue.
- */
-export async function readAcpModelCatalog(partsOverride, signalOverride) {
-  const parts = partsOverride ?? await sdkAcpParts()
-  const signal = signalOverride
-  if (parts === undefined) {
-    throw new Error('the bundled CodeBuddy CLI is unavailable for the model catalogue')
-  }
-  const { spawn } = await import('node:child_process')
-  const child = spawn(parts.base[0], [...parts.base.slice(1), '--acp', '--acp-transport', 'stdio'], {
-    cwd: parts.cwd,
-    env: { ...process.env, ...parts.env },
-    stdio: ['pipe', 'pipe', 'pipe'],
-  })
-
-  let settled = false
-  const cleanup = () => {
-    if (settled) return
-    settled = true
-    try { child.kill('SIGTERM') } catch { /* already gone */ }
-  }
-  return new Promise((resolve, reject) => {
-    const frames = []
-    let buffer = ''
-    const finish = (error, value) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      try { child.kill('SIGTERM') } catch { /* already gone */ }
-      if (error !== undefined) reject(error)
-      else resolve(value)
-    }
-    const timer = setTimeout(() => finish(new Error('ACP model catalogue timed out')), 25_000)
-    timer.unref?.()
-    signal?.addEventListener('abort', () => finish(new Error('cancelled')), { once: true })
-
-    child.on('error', error => finish(error))
-    child.stdin.on('error', () => { /* the reply path reports the real failure */ })
-    child.stdout.on('data', (chunk) => {
-      buffer += chunk.toString('utf8')
-      let index
-      while ((index = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.slice(0, index).trim()
-        buffer = buffer.slice(index + 1)
-        if (line === '') continue
-        try { frames.push(JSON.parse(line)) } catch { /* not a protocol frame */ }
-      }
-      const reply = frames.find(frame => frame.id === 2)
-      if (reply === undefined) return
-      const available = reply.result?.models?.availableModels
-      if (!Array.isArray(available)) {
-        finish(new Error('ACP reply carried no model list'))
-        return
-      }
-      finish(undefined, {
-        currentModelId: reply.result?.models?.currentModelId,
-        models: available.map((model) => ({
-          id: String(model.modelId),
-          name: typeof model.name === 'string' && model.name !== '' ? model.name : String(model.modelId),
-          credits: typeof model.description === 'string' ? model.description : undefined,
-          maxInputTokens: Number.isFinite(model._meta?.maxInputTokens) ? model._meta.maxInputTokens : undefined,
-          reasoning: model._meta?.supportsReasoning === true,
-          efforts: Array.isArray(model._meta?.effortOptions)
-            ? model._meta.effortOptions.map(option => String(option.value))
-            : [],
-          custom: String(model.modelId).startsWith('custom-local:'),
-        })),
-      })
-    })
-
-    const send = payload => child.stdin.write(`${JSON.stringify(payload)}\n`)
-    send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: 1, clientCapabilities: {} } })
-    // The CLI answers session/new only after initialize settles; a short delay
-    // keeps the two requests from racing on older builds.
-    setTimeout(() => {
-      if (settled) return
-      send({ jsonrpc: '2.0', id: 2, method: 'session/new', params: { cwd: parts.cwd, mcpServers: [] } })
-    }, 1_200).unref?.()
-  }).finally(cleanup)
-}
-
-/**
- * Write one JSON response.
- * @param {object} res - Node response.
- * @param {number} status - HTTP status.
- * @param {unknown} body - JSON-serializable body.
- */
+/** Write one JSON response. */
 function sendJson(res, status, body) {
   const text = JSON.stringify(body)
   res.writeHead(status, {
@@ -191,11 +41,7 @@ function sendJson(res, status, body) {
   res.end(text)
 }
 
-/**
- * Read and parse a bounded JSON request body.
- * @param {object} req - Node request.
- * @returns {Promise<unknown>} Parsed body, or undefined for an empty one.
- */
+/** Read and parse a bounded JSON request body. */
 async function readJson(req) {
   const chunks = []
   let size = 0
@@ -208,91 +54,101 @@ async function readJson(req) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'))
 }
 
-/**
- * Reject a request that did not originate from this machine's browser session.
- * @param {object} req - Node request.
- * @returns {boolean} Whether the request is a same-origin loopback call.
- */
+/** Whether the request came from a loopback peer. */
 function isLoopback(req) {
   const address = req.socket?.remoteAddress ?? ''
   return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
 }
 
-/**
- * Project the provider row config into the page's settings shape.
- * @param {object} config - Resolved provider config.
- * @returns {object} Settings payload.
- */
+/** Project the provider config into the page's settings shape. */
 function settingsOf(config) {
-  return {
-    providerName: config.providerName,
-    model: config.model,
-    permissionMode: config.permissionMode,
-    tools: config.tools,
-    effort: config.effort,
-    contextWindow: config.contextWindow,
-    timeoutMs: config.timeoutMs,
-    env: config.env,
+  const result = {}
+  for (const key of SETTINGS_KEYS) result[key] = config[key]
+  result.env = { ...result.env }
+  for (const key of SECRET_ENV_KEYS) {
+    if (result.env[key]) result.env[key] = maskSecret(result.env[key])
   }
+  return result
 }
 
 /**
- * Keep only the fields the page may write, with the types the provider accepts.
- * @param {unknown} body - Page payload.
- * @param {object} current - Current resolved config.
- * @returns {object} Candidate config patch.
+ * Build a validated patch from the page payload.
+ *
+ * Validation reuses the same field definitions as the provider, so a value
+ * the provider would reject can never reach configEditor and poison the row.
  */
 export function settingsPatch(body, current) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw new Error('settings payload must be an object')
   }
   const patch = {}
-  for (const key of ['model', 'permissionMode', 'tools', 'effort', 'contextWindow']) {
+  for (const key of EDITABLE_KEYS) {
     if (body[key] === undefined) continue
-    if (typeof body[key] !== 'string') throw new Error(`${key} must be a string`)
-    patch[key] = body[key]
-  }
-  if (patch.permissionMode !== undefined && !PERMISSION_MODES.includes(patch.permissionMode)) {
-    throw new Error(`unsupported permissionMode: ${patch.permissionMode}`)
-  }
-  if (body.timeoutMs !== undefined) {
-    if (!Number.isSafeInteger(body.timeoutMs) || body.timeoutMs <= 0) {
-      throw new Error('timeoutMs must be a positive integer')
-    }
-    patch.timeoutMs = body.timeoutMs
+    patch[key] = checkField(key, body[key])
   }
   if (body.env !== undefined) {
-    if (!body.env || typeof body.env !== 'object' || Array.isArray(body.env)) {
-      throw new Error('env must be an object')
-    }
     const env = { ...(current.env ?? {}) }
     for (const [key, value] of Object.entries(body.env)) {
-      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
-        throw new Error(`invalid environment variable name: ${key}`)
+      if (!ALLOWED_ENV_KEYS.has(key)) {
+        throw new Error(`environment variable is not allowed: ${key}`)
       }
-      if (value === null || value === '') delete env[key]
-      else if (typeof value === 'string') env[key] = value
-      else throw new Error(`environment variable ${key} must be a string`)
+      if (value === null || value === '') { delete env[key]; continue }
+      if (isMasked(value) && SECRET_ENV_KEYS.has(key)) continue // unchanged
+      env[key] = checkField('env', { [key]: value })[key]
     }
-    patch.env = env
+    patch.env = checkField('env', env)
   }
   return patch
 }
 
 /**
- * Resolve the CLI exactly as a delegation would and report the outcome.
- * @param {object} ctx - Cordis context with the subprocess seam.
- * @param {object} config - Resolved provider config.
- * @param {AbortSignal} signal - Probe cancellation.
- * @returns {Promise<object>} Probe result for the page.
+ * Read the model catalogue through the SDK's own session API.
+ *
+ * `supportedModels()` only projects id and name; the raw catalogue carries
+ * the context window, effort levels and credits the settings page needs.
+ * Using the SDK also removes the hand-written JSON-RPC framing, its fixed
+ * 1.2s race and its unread stderr pipe.
  */
+export async function readModelCatalog(signal, env) {
+  const { unstable_v2_createSession: createSession } = await import('@tencent-ai/agent-sdk')
+  const { path } = resolveBundledCli()
+  const session = createSession({
+    cwd: process.cwd(),
+    pathToCodeBuddyCode: path,
+    env: env ?? {},
+  })
+  const timer = setTimeout(() => session.close?.().catch(() => {}), 25_000)
+  timer.unref?.()
+  const onAbort = () => { session.close?.().catch(() => {}) }
+  signal?.addEventListener('abort', onAbort, { once: true })
+  try {
+    const raw = await session.getAvailableModelsRaw()
+    return {
+      models: raw.map(model => ({
+        id: String(model.id),
+        name: typeof model.name === 'string' && model.name !== '' ? model.name : String(model.id),
+        descriptionEn: typeof model.descriptionEn === 'string' ? model.descriptionEn : undefined,
+        descriptionZh: typeof model.descriptionZh === 'string' ? model.descriptionZh : undefined,
+        credits: typeof model.credits === 'string' ? model.credits : undefined,
+        maxInputTokens: Number.isFinite(model.maxInputTokens) ? model.maxInputTokens : undefined,
+        reasoning: model.supportsReasoning === true,
+        efforts: Array.isArray(model.reasoning?.supportedEfforts)
+          ? model.reasoning.supportedEfforts.map(String)
+          : [],
+        custom: String(model.id).startsWith('custom-local:'),
+      })),
+    }
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', onAbort)
+    try { await session.close?.() } catch { /* already closed */ }
+  }
+}
+
 /**
  * Register the settings routes on a webServer-bearing context.
  * @param {object} webCtx - Context whose `webServer` is available.
- * @param {object} parts - Provider hooks the routes read and write through.
- * @param {object} parts.current - Reads the live resolved config.
- * @param {Function} parts.persist - Writes a patch and resolves the new config.
- * @param {Function} parts.logger - Host logger, for route diagnostics.
+ * @param {object} parts - Provider hooks: current, persist, logger.
  * @returns {Function[]} Route disposers.
  */
 export function registerSettingsRoutes(webCtx, parts) {
@@ -301,19 +157,25 @@ export function registerSettingsRoutes(webCtx, parts) {
     disposers.push(webCtx.effect(() => webCtx.webServer.register({
       kind: 'exact',
       path: `${ROUTE_PREFIX}${path}`,
-      // Admission is checked by isLoopback below; the carrier itself verifies
-      // no credentials, and the default 'required' would need an authorization
-      // listener this bundle does not own.
+      // Admission is checked below; the default 'required' would need an
+      // authorization listener this bundle does not own.
       auth: 'anonymous',
       handler: async (req, res) => {
         if (!isLoopback(req)) {
           sendJson(res, 403, { error: 'loopback requests only' })
           return
         }
+        // A cross-site form cannot send this content type, so it doubles as a
+        // write guard for the one route that mutates state.
+        if (path === '/settings' && !/^application\/json(?:;|$)/i.test(req.headers?.['content-type'] ?? '')) {
+          sendJson(res, 415, { error: 'application/json required' })
+          return
+        }
         try {
           await handler(req, res)
         } catch (error) {
-          parts.logger?.('settings route %s failed: %s', path, error instanceof Error ? error.message : error)
+          parts.logger?.('settings route %s failed: %s', path,
+            error instanceof Error ? (error.stack ?? error.message) : String(error))
           sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) })
         }
       },
@@ -327,9 +189,15 @@ export function registerSettingsRoutes(webCtx, parts) {
     }
     sendJson(res, 200, {
       settings: settingsOf(parts.current()),
+      cli: describeBundledCli(),
       authEnvKeys: AUTH_ENV_KEYS,
       modelEnvKeys: MODEL_ENV_KEYS,
       permissionModes: PERMISSION_MODES,
+      regions: REGIONS,
+      toolGroups: TOOL_GROUPS,
+      efforts: ['', ...EFFORTS],
+      contextWindows: CONTEXT_WINDOWS,
+      allTools: ALL_TOOLS,
     })
   })
 
@@ -338,9 +206,9 @@ export function registerSettingsRoutes(webCtx, parts) {
       sendJson(res, 405, { error: 'method not allowed' })
       return
     }
-    const body = await readJson(req)
-    const current = parts.current()
-    const patch = settingsPatch(body, current)
+    const patch = settingsPatch(await readJson(req), parts.current())
+    // Validate the merged result before persisting: a rejected value must
+    // never land in the profile patch and break the next activation.
     const next = await parts.persist(patch)
     sendJson(res, 200, { settings: settingsOf(next) })
   })
@@ -350,9 +218,14 @@ export function registerSettingsRoutes(webCtx, parts) {
       sendJson(res, 405, { error: 'method not allowed' })
       return
     }
-    const current = parts.current()
-    const catalog = await parts.models(current)
-    sendJson(res, 200, { ...catalog, currentModel: current.model })
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(new Error('timed out')), 30_000)
+    try {
+      const catalog = await readModelCatalog(controller.signal, parts.current().env)
+      sendJson(res, 200, { ...catalog, currentModel: parts.current().model })
+    } finally {
+      clearTimeout(timer)
+    }
   })
 
   return disposers

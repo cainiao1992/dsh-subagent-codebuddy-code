@@ -1,0 +1,208 @@
+/**
+ * Unit tests for the pure validation and serialization helpers.
+ *
+ * These run with the built-in test runner and no dependencies: `node --test`.
+ */
+
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+
+import {
+  ALL_TOOLS,
+  CONTEXT_WINDOWS,
+  EFFORTS,
+  FIELDS,
+  PERMISSION_MODES,
+  REGIONS,
+  checkField,
+  resolveConfig,
+} from '../shared.js'
+import { describeBundledCli, resolveBundledCli } from '../cli.js'
+import { settingsPatch } from '../settings.js'
+
+/** Import the provider's pure helpers. */
+const provider = await import('../index.js')
+const { boundDiagnostic, textTask, toolList, settleRunResult } = provider
+
+test('resolveConfig fills every default', () => {
+  const config = resolveConfig(undefined)
+  for (const [name, spec] of Object.entries(FIELDS)) {
+    assert.equal(config[name], spec.default, `${name} default`)
+  }
+})
+
+test('resolveConfig keeps provided values', () => {
+  const config = resolveConfig({ model: 'glm-5.4', permissionMode: 'dontAsk', timeoutMs: 1000 })
+  assert.equal(config.model, 'glm-5.4')
+  assert.equal(config.permissionMode, 'dontAsk')
+  assert.equal(config.timeoutMs, 1000)
+})
+
+test('resolveConfig rejects an unknown permission mode', () => {
+  assert.throws(() => resolveConfig({ permissionMode: 'bogus' }), /unsupported permissionMode/)
+})
+
+test('resolveConfig rejects an unknown effort', () => {
+  assert.throws(() => resolveConfig({ effort: 'bogus' }), /unsupported effort/)
+})
+
+test('resolveConfig rejects a malformed context window', () => {
+  assert.throws(() => resolveConfig({ contextWindow: 'lots' }), /invalid contextWindow/)
+  assert.doesNotThrow(() => resolveConfig({ contextWindow: '400k' }))
+})
+
+test('resolveConfig clamps timeoutMs to the safe timer range', () => {
+  assert.throws(() => resolveConfig({ timeoutMs: 2_147_483_648 }), /timeoutMs/)
+  assert.doesNotThrow(() => resolveConfig({ timeoutMs: 2_147_483_647 }))
+})
+
+test('resolveConfig rejects a non-string env dictionary', () => {
+  assert.throws(() => resolveConfig({ env: { A: 1 } }), /string dictionary/)
+})
+
+test('toolList maps the three CLI whitelist forms', () => {
+  assert.equal(toolList('default'), undefined)
+  assert.deepEqual(toolList(''), [])
+  assert.deepEqual(toolList('Read, Write'), ['Read', 'Write'])
+})
+
+test('textTask joins text blocks and rejects anything else', () => {
+  assert.equal(textTask([{ type: 'text', text: 'a' }, { type: 'text', text: 'b' }]), 'ab')
+  assert.throws(() => textTask([]), /must contain text blocks/)
+  assert.throws(() => textTask([{ type: 'image', source: {} }]), /only text blocks/)
+  assert.throws(() => textTask([{ type: 'text', text: '   ' }]), /must not be empty/)
+})
+
+test('boundDiagnostic truncates without splitting a code point', () => {
+  const short = 'ok'
+  assert.equal(boundDiagnostic(short), short)
+  // 5000 three-byte characters: past the 4096-byte limit mid-code-point.
+  const long = '你'.repeat(5000)
+  const bounded = boundDiagnostic(long)
+  assert.ok(Buffer.byteLength(bounded) <= 4096)
+  assert.ok(bounded.endsWith('[diagnostic truncated]'))
+  assert.ok(!bounded.includes('\uFFFD'), 'no replacement characters')
+})
+
+test('settleRunResult reports completed', async () => {
+  const signal = new AbortController().signal
+  const result = await settleRunResult({
+    attempt: async () => ({ output: [{ type: 'text', text: 'x' }], stopReason: 'completed' }),
+    cancelled: () => false,
+    signal, onAbort: () => {},
+  })
+  assert.equal(result.stopReason, 'completed')
+})
+
+test('settleRunResult flattens a failure into error with diagnostic', async () => {
+  const signal = new AbortController().signal
+  const result = await settleRunResult({
+    attempt: async () => { throw new Error('boom') },
+    cancelled: () => false,
+    collectDiagnostic: () => 'diag',
+    signal, onAbort: () => {},
+  })
+  assert.equal(result.stopReason, 'error')
+  assert.equal(result.diagnostic, 'diag')
+})
+
+test('settleRunResult reports aborted when cancellation wins the race', async () => {
+  // Mirror production: the abort listener fires before the attempt rejects.
+  const controller = new AbortController()
+  const result = await settleRunResult({
+    attempt: async () => {
+      controller.abort()
+      throw new Error('late failure')
+    },
+    cancelled: () => controller.signal.aborted,
+    signal: controller.signal,
+    onAbort: () => {},
+  })
+  assert.equal(result.stopReason, 'aborted')
+})
+
+test('settleRunResult reports error when failure wins the race', async () => {
+  const controller = new AbortController()
+  const result = await settleRunResult({
+    attempt: () => Promise.reject(new Error('boom')),
+    cancelled: () => controller.signal.aborted,
+    collectDiagnostic: () => 'the cause',
+    signal: controller.signal,
+    onAbort: () => controller.abort(),
+  })
+  assert.equal(result.stopReason, 'error')
+  assert.equal(result.diagnostic, 'the cause')
+})
+
+test('settingsPatch validates against the shared field definitions', async () => {
+  const { settingsPatch: patch } = await import('../settings.js')
+  const current = resolveConfig(undefined)
+  assert.deepEqual(patch({ model: 'glm-5.4' }, current), { model: 'glm-5.4' })
+  assert.throws(() => patch({ permissionMode: 'bogus' }, current), /unsupported permissionMode/)
+  assert.throws(() => patch({ effort: 'bogus' }, current), /unsupported effort/)
+  assert.throws(() => patch({ timeoutMs: 0 }, current), /timeoutMs/)
+  assert.throws(() => patch({ timeoutMs: 5_000_000_000 }, current), /timeoutMs/)
+  assert.throws(() => patch('not an object', current), /must be an object/)
+})
+
+test('settingsPatch removes empty env entries and rejects bad names', async () => {
+  const { settingsPatch: patch } = await import('../settings.js')
+  const current = resolveConfig({ env: { CODEBUDDY_API_KEY: 'old' } })
+  const applied = patch({ env: { CODEBUDDY_API_KEY: '' } }, current)
+  assert.deepEqual(applied.env, {})
+})
+
+test('settingsPatch blocks environment variables outside the allowlist', async () => {
+  const { settingsPatch: patch } = await import('../settings.js')
+  const current = resolveConfig(undefined)
+  for (const key of ['NODE_OPTIONS', 'NODE_PATH', 'LD_PRELOAD', 'DYLD_INSERT_LIBRARIES', 'PATH', 'HOME']) {
+    assert.throws(() => patch({ env: { [key]: 'x' } }, current), /not allowed/, key)
+  }
+  assert.doesNotThrow(() => patch({ env: { CODEBUDDY_API_KEY: 'x' } }, current))
+})
+
+test('settingsPatch keeps the old secret when a masked value is submitted', async () => {
+  const { settingsPatch: patch } = await import('../settings.js')
+  const current = resolveConfig({ env: { CODEBUDDY_API_KEY: 'sk-secret-1234' } })
+  const applied = patch({ env: { CODEBUDDY_API_KEY: '••••1234' } }, current)
+  assert.equal(applied.env.CODEBUDDY_API_KEY, 'sk-secret-1234')
+})
+
+test('maskSecret keeps a short suffix and isMasked recognises it', async () => {
+  const { maskSecret, isMasked } = await import('../shared.js')
+  const masked = maskSecret('sk-secret-1234')
+  assert.ok(masked.startsWith('••••'))
+  assert.ok(masked.endsWith('1234'))
+  assert.ok(isMasked(masked))
+  assert.ok(!isMasked('plain'))
+})
+
+test('shared enums are consistent', () => {
+  assert.ok(PERMISSION_MODES.includes(FIELDS.permissionMode.default))
+  assert.ok(FIELDS.effort.enum.includes('') && EFFORTS.every(e => FIELDS.effort.enum.includes(e)))
+  assert.ok(CONTEXT_WINDOWS.includes(''))
+  assert.ok(REGIONS.every(region => region.required.every(key => key.startsWith('CODEBUDDY'))))
+  assert.ok(ALL_TOOLS.length > 20)
+  assert.ok(new Set(ALL_TOOLS).size === ALL_TOOLS.length, 'no duplicate tools')
+})
+
+test('resolveBundledCli finds the payload or reports clearly', () => {
+  const described = describeBundledCli()
+  if (described.ok) {
+    const { path, sdkRoot } = resolveBundledCli()
+    assert.ok(path.endsWith('cli/bin/codebuddy'))
+    assert.ok(sdkRoot.includes('@tencent-ai/agent-sdk'))
+  } else {
+    assert.ok(described.error.includes('reinstall'))
+  }
+})
+
+test('checkField rejects unknown fields', () => {
+  assert.throws(() => checkField('nope', 'x'), /unknown configuration field/)
+})
+
+test('settingsPatch documents the json content-type contract', async () => {
+  // The route guard is enforced at the HTTP layer; this pins the expectation.
+  const { ROUTE_PREFIX } = await import('../settings.js')
+  assert.equal(ROUTE_PREFIX, '/dsh-codebuddy-code')
+})

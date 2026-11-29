@@ -1,0 +1,210 @@
+/**
+ * Shared, dependency-free definitions used by both the Host half and the
+ * browser half of this bundle.
+ *
+ * Everything here is plain data: no SDK import, no Node-only module, so the
+ * browser factory can require the same module the Host uses. Keeping the
+ * enums in one place is what stops "the page offers a value the provider
+ * rejects" from recurring when a field is added.
+ *
+ * @module @cainiao1992/dsh-subagent-codebuddy-code/shared
+ */
+
+/** Permission modes, ordered by how much an unattended child may do. */
+export const PERMISSION_MODES = [
+  'default',
+  'plan',
+  'dontAsk',
+  'acceptEdits',
+  'auto',
+  'bypassPermissions',
+]
+
+/** Reasoning levels accepted by `--effort`. */
+export const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+
+/**
+ * Auto-compact windows offered by the settings page. The CLI clamps the value
+ * to 100k–1M, so the list stays inside that range.
+ */
+export const CONTEXT_WINDOWS = ['', 'auto', '200k', '400k', '600k', '800k', '1m']
+
+/**
+ * Deployment regions and the credentials each one actually needs. An empty
+ * value means the variable is unset, which is the overseas default.
+ */
+export const REGIONS = [
+  {
+    value: '',
+    zh: '海外版（默认）', en: 'Overseas (default)',
+    zhHint: '不设置，连接海外服务', enHint: 'Unset: connects to the overseas service',
+    keysUrl: 'https://www.codebuddy.ai/profile/keys',
+    endpoint: false,
+    required: ['CODEBUDDY_API_KEY'],
+    optional: ['CODEBUDDY_AUTH_TOKEN'],
+  },
+  {
+    value: 'internal',
+    zh: '中国版', en: 'China',
+    zhHint: '连接中国区服务', enHint: 'Connects to the China region',
+    keysUrl: 'https://copilot.tencent.com/profile/',
+    endpoint: false,
+    required: ['CODEBUDDY_API_KEY'],
+    optional: ['CODEBUDDY_AUTH_TOKEN'],
+  },
+  {
+    value: 'ioa',
+    zh: 'iOA 版', en: 'iOA',
+    zhHint: '连接腾讯 iOA 内网服务', enHint: 'Connects to the Tencent iOA intranet',
+    keysUrl: 'https://tencent.sso.copilot.tencent.com/profile/keys',
+    endpoint: false,
+    required: ['CODEBUDDY_API_KEY'],
+    optional: ['CODEBUDDY_AUTH_TOKEN'],
+  },
+  {
+    value: 'cloudhosted',
+    zh: '专享版', en: 'Dedicated',
+    zhHint: '连接腾讯代运维的企业实例', enHint: 'Connects to a Tencent-operated enterprise instance',
+    keysUrl: null,
+    endpoint: true,
+    required: ['CODEBUDDY_API_KEY', 'CODEBUDDY_BASE_URL'],
+    optional: ['CODEBUDDY_AUTH_TOKEN'],
+  },
+  {
+    value: 'selfhosted',
+    zh: '私有化部署', en: 'Self-hosted',
+    zhHint: '连接客户自建的企业服务', enHint: 'Connects to a customer-run enterprise service',
+    keysUrl: null,
+    endpoint: true,
+    required: ['CODEBUDDY_API_KEY', 'CODEBUDDY_BASE_URL'],
+    optional: ['CODEBUDDY_AUTH_TOKEN'],
+  },
+]
+
+/** Environment variable shown in the authentication section. */
+export const AUTH_ENV_KEYS = [
+  'CODEBUDDY_API_KEY',
+  'CODEBUDDY_AUTH_TOKEN',
+  'CODEBUDDY_CUSTOM_HEADERS',
+  'CODEBUDDY_BASE_URL',
+  'CODEBUDDY_INTERNET_ENVIRONMENT',
+]
+
+/** Environment variable shown in the model section. */
+export const MODEL_ENV_KEYS = [
+  'MAX_THINKING_TOKENS',
+  'CODEBUDDY_AUTO_COMPACT_WINDOW',
+  'CODEBUDDY_CODE_MAX_OUTPUT_TOKENS',
+]
+
+/**
+ * Only these variables may be written to the child process environment.
+ *
+ * A permissive name check is not enough: `NODE_OPTIONS=--require=...`,
+ * `LD_PRELOAD` and `DYLD_INSERT_LIBRARIES` execute code before the CLI runs,
+ * and `PATH` can redirect which binary the SDK launches. Restricting to the
+ * documented CodeBuddy namespace plus the one model-tuning variable closes
+ * that path without needing an ever-growing denial list.
+ */
+export const ALLOWED_ENV_KEYS = new Set([
+  ...AUTH_ENV_KEYS,
+  ...MODEL_ENV_KEYS,
+  'CODEBUDDY_MODEL',
+])
+
+/** Keys whose values must never be echoed back to the settings page. */
+export const SECRET_ENV_KEYS = new Set([
+  'CODEBUDDY_API_KEY',
+  'CODEBUDDY_AUTH_TOKEN',
+])
+
+/** Mask a secret, keeping only a short suffix for recognition. */
+export function maskSecret(value) {
+  if (typeof value !== 'string' || value === '') return ''
+  const suffix = value.slice(-4)
+  return `••••${suffix}`
+}
+
+/** Whether a string is a masked value produced by maskSecret. */
+export function isMasked(value) {
+  return typeof value === 'string' && value.startsWith('••••')
+}
+
+/**
+ * Built-in tools grouped by purpose. A name the running CLI no longer ships
+ * simply never appears to the model, so coverage is harmless.
+ */
+export const TOOL_GROUPS = [
+  { id: 'read', zh: '读取与检索', en: 'Read and search', tools: ['Read', 'NotebookRead', 'Grep', 'Glob', 'LSP', 'WebFetch', 'WebSearch'] },
+  { id: 'write', zh: '文件修改', en: 'File changes', tools: ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'] },
+  { id: 'exec', zh: '命令执行', en: 'Commands', tools: ['Bash', 'PowerShell', 'BashOutput', 'KillShell'] },
+  { id: 'delegate', zh: '子代理与工作流', en: 'Agents and workflows', tools: ['Agent', 'Workflow', 'Skill', 'SlashCommand', 'SendMessage', 'TaskCreate', 'TaskList', 'TaskGet', 'TaskUpdate', 'TaskOutput', 'TaskStop'] },
+  { id: 'mcp', zh: 'MCP 与工具发现', en: 'MCP and tool discovery', tools: ['ListMcpResources', 'ReadMcpResource', 'WaitForMcpServers', 'ToolSearch', 'DeferExecuteTool'] },
+  { id: 'media', zh: '生成与产物', en: 'Generation and artifacts', tools: ['ImageGen', 'VideoGen', 'Artifact', 'ArtifactControl', 'StructuredOutput'] },
+  { id: 'session', zh: '会话与计划', en: 'Session and planning', tools: ['AskUserQuestion', 'AskUserForStructuredInput', 'SendUserMessage', 'ReportFindings', 'PushNotification', 'EnterPlanMode', 'ExitPlanMode'] },
+  { id: 'worktree', zh: '工作树与调度', en: 'Worktrees and scheduling', tools: ['EnterWorktree', 'LeaveWorktree', 'CronCreate', 'CronList', 'CronDelete', 'TeamCreate', 'TeamDelete'] },
+]
+
+/** All grouped tools, in display order. */
+export const ALL_TOOLS = TOOL_GROUPS.flatMap(group => group.tools)
+
+/**
+ * The single source of truth for provider configuration.
+ *
+ * `type` drives validation; `editable` drives both the settings projection
+ * and the patch filter. Adding a field means adding one row here, not four
+ * parallel edits across the Host and the browser.
+ */
+export const FIELDS = {
+  providerName: { type: 'string', default: 'codebuddy-code', editable: false, nonEmpty: true },
+  model: { type: 'string', default: '', editable: true },
+  permissionMode: { type: 'string', default: 'acceptEdits', editable: true, enum: PERMISSION_MODES, nonEmpty: true },
+  tools: { type: 'string', default: 'default', editable: true },
+  effort: { type: 'string', default: '', editable: true, enum: ['', ...EFFORTS] },
+  contextWindow: { type: 'string', default: '', editable: true, pattern: /^(auto|\d+[kKmM]?)$/ },
+  modelEnv: { type: 'string', default: '', editable: false },
+  timeoutMs: { type: 'integer', default: 600_000, editable: true, min: 1, max: 2_147_483_647 },
+  env: { type: 'dictionary', default: {}, editable: true },
+}
+
+/** Fields the settings page is allowed to write. */
+export const EDITABLE_KEYS = Object.keys(FIELDS).filter(key => FIELDS[key].editable)
+
+/** Fields the settings page can read. */
+export const SETTINGS_KEYS = Object.keys(FIELDS).filter(key => FIELDS[key].editable)
+
+/** Validate one candidate value against a field definition. */
+export function checkField(name, value) {
+  const spec = FIELDS[name]
+  if (spec === undefined) throw new Error(`unknown configuration field: ${name}`)
+  if (spec.type === 'string') {
+    if (typeof value !== 'string') throw new Error(`${name} must be a string`)
+    if (spec.nonEmpty && value.length === 0) throw new Error(`${name} must not be empty`)
+    if (spec.enum !== undefined && !spec.enum.includes(value)) {
+      throw new Error(`unsupported ${name}: ${value}`)
+    }
+    if (spec.pattern !== undefined && value !== '' && !spec.pattern.test(value)) {
+      throw new Error(`invalid ${name}: ${value}`)
+    }
+  } else if (spec.type === 'integer') {
+    if (!Number.isSafeInteger(value) || value < spec.min || value > spec.max) {
+      throw new Error(`${name} must be an integer between ${spec.min} and ${spec.max}`)
+    }
+  } else if (spec.type === 'dictionary') {
+    if (!value || typeof value !== 'object' || Array.isArray(value)
+      || Object.values(value).some(item => typeof item !== 'string')) {
+      throw new Error(`${name} must be a string dictionary`)
+    }
+  }
+  return value
+}
+
+/** Resolve a raw config row into the complete provider config. */
+export function resolveConfig(raw) {
+  const value = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  const config = {}
+  for (const [name, spec] of Object.entries(FIELDS)) {
+    config[name] = checkField(name, value[name] ?? spec.default)
+  }
+  return config
+}

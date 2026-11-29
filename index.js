@@ -3,39 +3,24 @@
  * Agent SDK's `query()` in the delegating session's workspace and exposes only
  * the final answer to the parent Session.
  *
- * The SDK spawns and owns the real CLI process; this provider never manages a
- * child process directly. Cancellation flows through an AbortController owned
- * per run, and only a strict `result:success` message completes a run.
+ * The SDK spawns and owns the real CLI process. This provider resolves that
+ * payload explicitly (see cli.js) so a missing dependency is reported at its
+ * source instead of surfacing as an opaque transport failure.
  */
 
 import { randomUUID } from 'node:crypto'
 import { accessSync, constants, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
-import {
-  readAcpModelCatalog,
-  registerSettingsRoutes,
-} from './settings.js'
+import { resolveBundledCli } from './cli.js'
+import { registerSettingsRoutes } from './settings.js'
+import { resolveConfig } from './shared.js'
 
 export const name = 'subagent-codebuddy-code'
 export const inject = ['subagents']
 
-const DEFAULT_PROVIDER_NAME = 'codebuddy-code'
-const DEFAULT_MODEL = ''
-// `acceptEdits` lets the child read and change files without a prompt, which
-// is what a delegated coding task usually needs. Commands stay refused.
-const DEFAULT_PERMISSION_MODE = 'acceptEdits'
-const DEFAULT_TOOLS = 'default'
-const DEFAULT_EFFORT = ''
-const DEFAULT_CONTEXT_WINDOW = ''
-const DEFAULT_MODEL_ENV = ''
-const DEFAULT_TIMEOUT_MS = 600_000
+const SDK_PACKAGE = '@tencent-ai/agent-sdk'
 const MAX_DIAGNOSTIC_BYTES = 4_096
 const DIAGNOSTIC_TRUNCATION_SUFFIX = '\n[diagnostic truncated]'
-const PERMISSION_MODES = new Set([
-  'default', 'acceptEdits', 'auto', 'dontAsk', 'plan', 'bypassPermissions',
-])
-const EFFORTS = new Set(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
-const SDK_PACKAGE = '@tencent-ai/agent-sdk'
 
 const NO_START_CAPABILITIES = Object.freeze({
   agentOptions: false,
@@ -48,7 +33,7 @@ const utf8Encoder = new TextEncoder()
 const utf8Decoder = new TextDecoder()
 
 /** Provider-authored failure safe to expose as a subagent diagnostic. */
-class CodeBuddyFailure extends Error {
+export class CodeBuddyFailure extends Error {
   constructor(stage, category, cause) {
     super(`Product subagent failure (product: CodeBuddy Code; stage: ${stage}; category: ${category})`,
       cause === undefined ? undefined : { cause })
@@ -57,63 +42,35 @@ class CodeBuddyFailure extends Error {
 }
 
 /**
- * The SDK entry point is resolved lazily: a profile without the dependency
- * still activates the provider, and reports a clear diagnostic on first use.
- * @returns {Promise<Function>} the SDK `query` function.
+ * Flatten an error chain into one string.
+ *
+ * The wrapper message alone is a fixed template; the actionable detail lives
+ * in `cause`. Without this, every failure looked identical in production and
+ * required temporary logging to diagnose.
  */
+export function describeError(error) {
+  const parts = []
+  let cursor = error
+  const seen = new Set()
+  while (cursor !== undefined && cursor !== null && !seen.has(cursor)) {
+    seen.add(cursor)
+    parts.push(cursor instanceof Error ? cursor.message : String(cursor))
+    cursor = cursor.cause
+  }
+  return parts.join(' <- ')
+}
+
+/** Load the SDK's query function, preserving the original error as cause. */
 async function loadQuery() {
   try {
     const mod = await import(SDK_PACKAGE)
     if (typeof mod.query !== 'function') throw new Error('the SDK exports no query()')
     return mod.query
   } catch (error) {
+    const code = error instanceof Error ? (error.code ?? error.name) : 'unknown'
     throw new CodeBuddyFailure('query-start', 'unknown',
-      new Error(`cannot load ${SDK_PACKAGE}: ${error instanceof Error ? error.message : String(error)}`))
+      new Error(`cannot load ${SDK_PACKAGE} (${code})`))
   }
-}
-
-/** Normalize a config row into a fully resolved provider config. */
-function resolveConfig(raw) {
-  const value = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
-  const config = {
-    providerName: value.providerName ?? DEFAULT_PROVIDER_NAME,
-    model: value.model ?? DEFAULT_MODEL,
-    permissionMode: value.permissionMode ?? DEFAULT_PERMISSION_MODE,
-    tools: value.tools ?? DEFAULT_TOOLS,
-    effort: value.effort ?? DEFAULT_EFFORT,
-    contextWindow: value.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
-    modelEnv: value.modelEnv ?? DEFAULT_MODEL_ENV,
-    timeoutMs: value.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-    env: value.env ?? {},
-  }
-
-  for (const [key, item] of Object.entries({
-    providerName: config.providerName, permissionMode: config.permissionMode,
-    model: config.model, tools: config.tools, effort: config.effort,
-    contextWindow: config.contextWindow, modelEnv: config.modelEnv,
-  })) {
-    if (typeof item !== 'string') throw new Error(`subagent-codebuddy-code: ${key} must be a string`)
-    if (['providerName', 'permissionMode'].includes(key) && item.length === 0) {
-      throw new Error(`subagent-codebuddy-code: ${key} must not be empty`)
-    }
-  }
-  if (!PERMISSION_MODES.has(config.permissionMode)) {
-    throw new Error(`subagent-codebuddy-code: unsupported permissionMode: ${config.permissionMode}`)
-  }
-  if (config.effort !== '' && !EFFORTS.has(config.effort)) {
-    throw new Error(`subagent-codebuddy-code: unsupported effort: ${config.effort}`)
-  }
-  if (config.contextWindow !== '' && !/^(auto|\d+[kKmM]?)$/.test(config.contextWindow)) {
-    throw new Error('subagent-codebuddy-code: contextWindow must be "auto" or a token count like 400k')
-  }
-  if (!config.env || typeof config.env !== 'object' || Array.isArray(config.env)
-    || Object.values(config.env).some(item => typeof item !== 'string')) {
-    throw new Error('subagent-codebuddy-code: env must be a string dictionary')
-  }
-  if (!Number.isSafeInteger(config.timeoutMs) || config.timeoutMs <= 0) {
-    throw new Error('subagent-codebuddy-code: timeoutMs must be a positive integer')
-  }
-  return config
 }
 
 /** Validate a child working directory before crossing the process boundary. */
@@ -131,7 +88,7 @@ function assertUsableCwd(cwd) {
 }
 
 /** Bound a diagnostic without splitting a UTF-8 sequence. */
-function boundDiagnostic(text) {
+export function boundDiagnostic(text) {
   const bytes = utf8Encoder.encode(text)
   if (bytes.byteLength <= MAX_DIAGNOSTIC_BYTES) return text
   const suffixBytes = utf8Encoder.encode(DIAGNOSTIC_TRUNCATION_SUFFIX).byteLength
@@ -141,7 +98,7 @@ function boundDiagnostic(text) {
 }
 
 /** Extract only the text portion of a one-shot task. */
-function textTask(prompt) {
+export function textTask(prompt) {
   if (!Array.isArray(prompt) || prompt.length === 0) {
     throw new Error('subagent-codebuddy-code: the one-shot task must contain text blocks')
   }
@@ -158,22 +115,36 @@ function textTask(prompt) {
   return texts.join('')
 }
 
-/** The tool whitelist is a CLI array, not the comma list the page stores. */
-function toolList(value) {
-  return value === 'default' ? undefined : value === '' ? [] : value.split(',').map(x => x.trim()).filter(Boolean)
+/** The whitelist is a CLI array, not the comma list the page stores. */
+export function toolList(value) {
+  if (value === 'default') return undefined
+  if (value === '') return []
+  return value.split(',').map(item => item.trim()).filter(Boolean)
 }
 
-/** Accept only a strict success result from the SDK's message stream. */
-async function consume(queryStream) {
+/**
+ * Accept only a strict success result from the SDK's message stream, and close
+ * the stream on every exit path so the SDK can settle its child process.
+ */
+export async function consume(queryStream) {
   let answer
-  for await (const message of queryStream) {
-    if (message.type !== 'result') continue
-    if (message.subtype !== 'success' || message.is_error === true
-      || typeof message.result !== 'string' || message.result.trim().length === 0) {
-      throw new CodeBuddyFailure('query-run', 'product-error',
-        new Error(typeof message.errors?.[0] === 'string' ? message.errors[0] : message.subtype))
+  try {
+    for await (const message of queryStream) {
+      if (message.type !== 'result') continue
+      if (message.subtype !== 'success' || message.is_error === true
+        || typeof message.result !== 'string' || message.result.trim().length === 0) {
+        throw new CodeBuddyFailure('query-run', 'product-error',
+          new Error(typeof message.errors?.[0] === 'string' ? message.errors[0] : message.subtype))
+      }
+      answer = message.result
     }
-    answer = message.result
+  } finally {
+    // A cancelled for-await loop does not run the SDK generator's own
+    // cleanup. return() calls interrupt() + cleanup(), which closes the
+    // transport and reaps the CLI process.
+    if (typeof queryStream?.return === 'function') {
+      try { await queryStream.return() } catch { /* already closing */ }
+    }
   }
   if (answer === undefined) throw new CodeBuddyFailure('query-run', 'invalid-result')
   return answer
@@ -191,19 +162,19 @@ export function apply(ctx, raw) {
     if (entry === undefined || editor === undefined) {
       throw new Error('this profile cannot save plugin configuration')
     }
+    const candidate = resolveConfig({ ...current, ...patch })
     let written
     await editor.edit(entry, (existing) => {
       written = { ...existing, ...patch }
       return written
     })
-    current = resolveConfig(written ?? { ...raw, ...patch })
+    current = candidate
     return current
   }
 
   ctx.inject(['webServer'], webCtx => registerSettingsRoutes(webCtx, {
     current: currentConfig,
     persist,
-    models: async () => readAcpModelCatalog(),
     logger: (format, ...args) => {
       try {
         ctx.logger?.warn?.(format, ...args)
@@ -212,6 +183,14 @@ export function apply(ctx, raw) {
       }
     },
   }))
+
+  // Verify the payload once at activation so a broken install is visible in
+  // the host log before the first delegation fails.
+  try {
+    resolveBundledCli()
+  } catch (error) {
+    ctx.logger?.warn?.('subagent-codebuddy-code: %s', describeError(error))
+  }
 
   ctx.subagents.registerProvider({
     name: config.providerName,
@@ -235,7 +214,7 @@ export function apply(ctx, raw) {
       const logFailure = (error) => {
         try {
           ctx.logger?.warn?.('subagent-codebuddy-code "%s": child run failed: %s',
-            runConfig.providerName, error?.message ?? String(error))
+            runConfig.providerName, describeError(error))
         } catch {
           // Host diagnostics are best effort only.
         }
@@ -250,31 +229,30 @@ export function apply(ctx, raw) {
       })
       void timeout.catch(() => {})
 
-      const env = { ...process.env, ...runConfig.env }
-      if (runConfig.modelEnv !== '') env.CODEBUDDY_MODEL = runConfig.modelEnv
       const options = {
         abortController: controller,
         cwd,
         permissionMode: runConfig.permissionMode,
         tools: toolList(runConfig.tools),
         persistSession: false,
-        env,
+        env: runConfig.env,
+        pathToCodeBuddyCode: resolveBundledCli().path,
       }
       if (runConfig.model !== '') options.model = runConfig.model
       if (runConfig.effort !== '') options.effort = runConfig.effort
-      // `extraArgs` is deliberately reserved for settings flags; the compact
-      // window has no Options field, so it goes through the settings payload.
-      if (runConfig.contextWindow !== '') {
-        options.extraArgs = { 'autocompact': runConfig.contextWindow }
-      }
+      if (runConfig.contextWindow !== '') options.extraArgs = { autocompact: runConfig.contextWindow }
+      if (runConfig.modelEnv !== '') options.env = { ...options.env, CODEBUDDY_MODEL: runConfig.modelEnv }
 
       let diagnostic
+      let stream
       const attempt = async () => {
         try {
-          const query = await Promise.race([loadQuery(), timeout])
-          clearTimeout(timer)
+          const query = await loadQuery()
           if (controller.signal.aborted) throw new Error('cancelled')
-          const answer = await consume(query({ prompt, options }))
+          stream = query({ prompt, options })
+          // The timeout must cover the whole stream, not only module loading.
+          const answer = await Promise.race([consume(stream), timeout])
+          clearTimeout(timer)
           return { output: [{ type: 'text', text: answer }], stopReason: 'completed' }
         } catch (error) {
           clearTimeout(timer)
@@ -282,7 +260,7 @@ export function apply(ctx, raw) {
           const failure = error instanceof CodeBuddyFailure
             ? error
             : new CodeBuddyFailure('query-run', 'unknown', error)
-          diagnostic = boundDiagnostic(failure.message)
+          diagnostic = boundDiagnostic(describeError(failure))
           logFailure(failure)
           throw failure
         }
@@ -302,6 +280,11 @@ export function apply(ctx, raw) {
         dispose() {
           request.signal.removeEventListener('abort', onAbort)
           if (!controller.signal.aborted) controller.abort(new Error('disposed by host'))
+          // Wait for the generator's return() so the SDK has reaped the CLI
+          // process before the host reports the run as disposed.
+          if (stream !== undefined && typeof stream.return === 'function') {
+            return stream.return().catch(() => {})
+          }
           return Promise.resolve()
         },
       }
@@ -310,7 +293,7 @@ export function apply(ctx, raw) {
 }
 
 /** Settle a run without ever rejecting the published result. */
-function settleRunResult(parts) {
+export function settleRunResult(parts) {
   return parts.attempt().then(
     result => parts.cancelled() ? { output: [], stopReason: 'aborted' } : result,
     () => {

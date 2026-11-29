@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "CodeBuddy Code 子智能体",
-    "description": "为每个智能体添加 subagent_codebuddy_code 工具，使用 CodeBuddy 原生登录与设置委派单个任务。子任务在父会话工作区中以全新无人值守会话运行，仅返回最终答案。需要 PATH 中包含 CodeBuddy CLI。"
+    "description": "为每个智能体添加 subagent_codebuddy_code 工具，委派任务给 CodeBuddy Code。CLI 随插件捆绑（无需单独安装），复用 ~/.codebuddy 的登录态；子任务在父会话工作区无人值守运行，仅返回最终答案。"
   }
 }

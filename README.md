@@ -11,55 +11,48 @@ The bundle registers two Host rows:
 - `tool-subagent-codebuddy-code` — global tool `subagent_codebuddy_code` from
   `@deepseek-ai/dsh-tool-subagent`.
 
-A delegation starts a fresh `codebuddy --print --output-format json` process in
-the parent session's workspace. The task is sent over stdin; CodeBuddy's built-in
-tools are enabled by default (`--tools default`) and its native permission
-mode is `acceptEdits`: the child may read and change files, while running
-commands still needs approval and is therefore refused in an unattended run.
-The child uses the CLI's native login and
-settings; no credentials are read or forwarded by this plugin. The session is
-not persisted, and only the final answer text is returned to the parent Session.
-Reasoning, tool traffic, stderr, usage, and workspace diffs stay out of the
-parent log.
+A delegation runs the official Agent SDK's `query()` against the CLI payload
+bundled with `@tencent-ai/agent-sdk`, so a fresh install needs no separate
+CodeBuddy setup: the payload reuses the ordinary `~/.codebuddy` login. If a
+`codebuddy` already exists on `PATH`, that one is used instead and the bundled
+payload stays untouched. Only the final answer text is returned to the parent
+Session — reasoning, tool traffic, stderr, usage and workspace diffs stay out
+of the parent log.
 
-Completion requires a JSON `result` frame with `subtype: "success"` (or an
-omitted subtype), `is_error: false`, and non-blank `result`. An error subtype,
-an invalid result, a non-zero exit, or no result frame settles the run as
-`stopReason: "error"` with a bounded diagnostic; raw child output is never
-exposed to the model. Cancellation and timeout settle as `aborted`; the managed
-process range is terminated on every path once the run settles.
+Completion requires a `result:success` message with a non-blank `result`.
+Every other outcome settles the run as `stopReason: "error"` with a bounded
+diagnostic. Raw child output never reaches the model. Cancellation and timeout
+settle as `aborted`; the run's stream is closed explicitly so the SDK reaps the
+CLI process before the host reports disposal.
 
 ## Requirements
 
-- A CodeBuddy Code CLI: either a `codebuddy` you already have, or the copy that
-  ships inside `@tencent-ai/agent-sdk`, which this bundle depends on. Nothing
-  extra needs installing — the bundled copy runs on the harness's own Node and
-  reuses the ordinary `~/.codebuddy` login.
+- The CodeBuddy CLI payload ships inside `@tencent-ai/agent-sdk` (a hard
+  dependency, about 227 MB installed). No separate CodeBuddy install needed.
 - Log in once (interactively or with an environment variable) before the first
   delegation; the child reuses whatever credentials the CLI already has.
-- If neither CLI can be started, a delegation fails at startup with a
-  configuration diagnostic instead of silently trying some other product.
+- If neither the payload nor a usable CLI can be started, a delegation fails at
+  startup with a configuration diagnostic instead of trying some other product.
 
 ## Settings page
 
-After enabling the bundle, open **Settings → CodeBuddy Code**. The page covers:
+After enabling the bundle, open **Settings → CodeBuddy Code**:
 
-- **Environment check** — resolves the CLI exactly as a delegation would
-  (PATH first, then npx) and shows the effective argv, so a broken install is
-  visible before the first task runs.
-- **Model** — default model, thinking budget (`MAX_THINKING_TOKENS`) and
-  context window (`CODEBUDDY_AUTO_COMPACT_WINDOW`).
-- **🔐 Login and authentication** — `CODEBUDDY_API_KEY`,
-  `CODEBUDDY_AUTH_TOKEN`, `CODEBUDDY_CUSTOM_HEADERS`, `CODEBUDDY_BASE_URL`,
-  `CODEBUDDY_INTERNET_ENVIRONMENT`. See the
-  [IAM environment variables](https://www.codebuddy.cn/docs/cli/iam).
-- **Environment variables** — any additional `CODEBUDDY_*` entries.
-- **Permission mode**, native tool whitelist and run timeout.
+- **Model** — the dropdown reads the catalogue the CLI itself publishes
+  (context window, reasoning effort levels, credit multiplier), with a reload
+  button. Thinking effort follows the selected model's supported levels.
+- **🔐 Login and authentication** — service region plus
+  `CODEBUDDY_API_KEY`, `CODEBUDDY_AUTH_TOKEN`, `CODEBUDDY_CUSTOM_HEADERS` and
+  `CODEBUDDY_BASE_URL` as each region requires. Secret values are masked in
+  the page and never echoed back after saving; submit an empty value to clear.
+- **Environment variables** — a closed allowlist of `CODEBUDDY_*` and
+  `MAX_THINKING_TOKENS`-style entries. Names outside the list are rejected.
+- **Permission mode, native tool whitelist, run timeout.**
 
-Saving writes to this plugin's row through the harness config editor, so values
-survive upgrades and stay in your own profile patch. Secrets entered there are
-stored in that patch as plain text; prefer the CLI's own login, or a
-`settings.json` indirection, when the profile file is not adequately protected.
+Saving writes to this plugin's row through the harness config editor, so the
+values survive upgrades and stay in your own profile patch. Secret values are
+stored there as plain text; prefer the CLI's own login, or a `settings.json`
+indirection, when the profile file is not adequately protected.
 
 ## Configuration
 
@@ -71,33 +64,43 @@ Override the provider row in your own profile patch (do not edit this bundle's
     - id: subagent-codebuddy-code
       name: '@cainiao1992/dsh-subagent-codebuddy-code'
       config:
-        bin: codebuddy
         providerName: codebuddy-code
         model: ''            # empty = CLI default
         permissionMode: acceptEdits
-        tools: ''            # empty = disable all native tools
-        env: {}              # explicit environment overlay
+        tools: default       # default = all built-in tools; '' = none
+        effort: ''           # empty = model default; minimal..max
+        contextWindow: ''    # empty = model window; auto, 200k..1m
         timeoutMs: 600000
-        disposeGraceMs: 3000
+        env: {}              # allowlisted environment overlay
 ```
 
 | Field | Default | Meaning |
 |---|---|---|
 | `providerName` | `codebuddy-code` | Registry name on `ctx.subagents` |
-| `bin` | `codebuddy` | Executable or absolute path to the CLI |
-| `model` | CLI default | Optional model id passed as `--model` |
-| `permissionMode` | `acceptEdits` | `acceptEdits`, `auto`, `dontAsk`, `plan`, `default`, `bypassPermissions` |
-| `tools` | `default` | `--tools` whitelist; `default` enables all, `''` disables all |
-| `extraArgs` | `[]` | Extra CLI arguments appended verbatim |
-| `env` | `{}` | Explicit environment overlay after subprocess credential scrubbing |
-| `timeoutMs` | `600000` | Total budget; exceeding it aborts the run and terminates the CLI |
-| `disposeGraceMs` | `3000` | Termination grace for the managed process range |
-| `maxStdoutBytes` | `8388608` | Bounded stdout buffer |
-| `maxStderrBytes` | `16384` | Bounded stderr buffer |
+| `model` | CLI default | Optional model id |
+| `permissionMode` | `acceptEdits` | File edits run without a prompt; commands are refused. `bypassPermissions` allows both. |
+| `tools` | `default` | `default` enables all built-in tools, `''` disables all |
+| `effort` | model default | `minimal` … `max` |
+| `contextWindow` | model window | `auto` or `200k` … `1m` |
+| `modelEnv` | — | Sets `CODEBUDDY_MODEL` for the child |
+| `timeoutMs` | `600000` | Whole-run budget; exceeding it aborts and closes the stream |
+| `env` | `{}` | Allowlisted environment overlay |
 
-The child can use its native tools outside the DSH file sandbox and without
-per-item approval. What it may actually do is bounded by `permissionMode`:
+The child's tools run outside the DSH file sandbox and without per-item
+approval. What it may actually do is bounded by `permissionMode`:
 `acceptEdits` (the default) allows file changes but refuses commands,
 `bypassPermissions` allows both. Use permissive combinations only for trusted
-tasks. Do not set `CODEBUDDY_IS_SANDBOX=1`; it skips high-risk confirmations and
-is intended only for isolated sandboxes.
+tasks. Do not set `CODEBUDDY_IS_SANDBOX=1`; it skips high-risk confirmations
+and is intended only for isolated sandboxes.
+
+## Development
+
+```sh
+npm install
+npm test          # node --test, no extra dependencies
+```
+
+The module layout follows responsibility boundaries: `shared.js` owns the
+configuration field definitions and the enums both halves consume; `cli.js`
+resolves the bundled CLI payload; `settings.js` is only HTTP routing; `index.js`
+registers the provider and owns a run's lifecycle.

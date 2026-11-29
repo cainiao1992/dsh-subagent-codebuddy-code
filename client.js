@@ -152,20 +152,6 @@ window.__ModuleLoader__.load({
       },
     }
 
-    /** Reasoning-effort levels the CLI accepts for `--effort`. */
-    const EFFORTS = [
-      { value: 'minimal', zh: 'minimal — 最少', en: 'minimal' },
-      { value: 'low', zh: 'low — 低', en: 'low' },
-      { value: 'medium', zh: 'medium — 中', en: 'medium' },
-      { value: 'high', zh: 'high — 高', en: 'high' },
-      { value: 'xhigh', zh: 'xhigh — 很高', en: 'xhigh' },
-      { value: 'max', zh: 'max — 最高', en: 'max' },
-    ]
-
-    /**
-     * Auto-compact windows offered for `--autocompact`. The CLI clamps to
-     * 100k-1M, so the list stays inside that range.
-     */
     const CONTEXT_WINDOWS = [
       { value: '', zh: '跟随模型窗口', en: 'Model window' },
       { value: 'auto', zh: 'auto（自动）', en: 'auto' },
@@ -174,60 +160,6 @@ window.__ModuleLoader__.load({
       { value: '600k', zh: '600k', en: '600k' },
       { value: '800k', zh: '800k', en: '800k' },
       { value: '1m', zh: '1m（上限）', en: '1m (maximum)' },
-    ]
-
-    /**
-     * Every region the CLI distinguishes, with the credentials that region
-     * actually needs. `endpoint: true` marks the two enterprise deployments
-     * whose service address is customer-supplied, so an API key alone cannot
-     * reach them.
-     */
-    const REGIONS = [
-      {
-        value: '',
-        zh: '海外版（默认）', en: 'Overseas (default)',
-        zhHint: '不设置，连接海外服务', enHint: 'Unset: connects to the overseas service',
-        keysUrl: 'https://www.codebuddy.ai/profile/keys',
-        endpoint: false,
-        required: ['CODEBUDDY_API_KEY'],
-        optional: ['CODEBUDDY_AUTH_TOKEN'],
-      },
-      {
-        value: 'internal',
-        zh: '中国版', en: 'China',
-        zhHint: '连接中国区服务', enHint: 'Connects to the China region',
-        keysUrl: 'https://copilot.tencent.com/profile/',
-        endpoint: false,
-        required: ['CODEBUDDY_API_KEY'],
-        optional: ['CODEBUDDY_AUTH_TOKEN'],
-      },
-      {
-        value: 'ioa',
-        zh: 'iOA 版', en: 'iOA',
-        zhHint: '连接腾讯 iOA 内网服务', enHint: 'Connects to the Tencent iOA intranet',
-        keysUrl: 'https://tencent.sso.copilot.tencent.com/profile/keys',
-        endpoint: false,
-        required: ['CODEBUDDY_API_KEY'],
-        optional: ['CODEBUDDY_AUTH_TOKEN'],
-      },
-      {
-        value: 'cloudhosted',
-        zh: '专享版', en: 'Dedicated',
-        zhHint: '连接腾讯代运维的企业实例', enHint: 'Connects to a Tencent-operated enterprise instance',
-        keysUrl: null,
-        endpoint: true,
-        required: ['CODEBUDDY_API_KEY', 'CODEBUDDY_BASE_URL'],
-        optional: ['CODEBUDDY_AUTH_TOKEN'],
-      },
-      {
-        value: 'selfhosted',
-        zh: '私有化部署', en: 'Self-hosted',
-        zhHint: '连接客户自建的企业服务', enHint: 'Connects to a customer-run enterprise service',
-        keysUrl: null,
-        endpoint: true,
-        required: ['CODEBUDDY_API_KEY', 'CODEBUDDY_BASE_URL'],
-        optional: ['CODEBUDDY_AUTH_TOKEN'],
-      },
     ]
 
     /** Per-variable metadata: label copy and whether the value is a secret. */
@@ -255,24 +187,6 @@ window.__ModuleLoader__.load({
       },
     }
 
-    /**
-     * Built-in tools grouped the way a user picks them. Names come from the
-     * CLI's tool reference; a name the running CLI no longer ships simply
-     * never appears to the model, so the list errs on the side of coverage.
-     */
-    const TOOL_GROUPS = [
-      { id: 'read', zh: '读取与检索', en: 'Read and search', tools: ['Read', 'NotebookRead', 'Grep', 'Glob', 'LSP', 'WebFetch', 'WebSearch'] },
-      { id: 'write', zh: '文件修改', en: 'File changes', tools: ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'] },
-      { id: 'exec', zh: '命令执行', en: 'Commands', tools: ['Bash', 'PowerShell', 'BashOutput', 'KillShell'] },
-      { id: 'delegate', zh: '子代理与工作流', en: 'Agents and workflows', tools: ['Agent', 'Workflow', 'Skill', 'SlashCommand', 'SendMessage', 'TaskCreate', 'TaskList', 'TaskGet', 'TaskUpdate', 'TaskOutput', 'TaskStop'] },
-      { id: 'mcp', zh: 'MCP 与工具发现', en: 'MCP and tool discovery', tools: ['ListMcpResources', 'ReadMcpResource', 'WaitForMcpServers', 'ToolSearch', 'DeferExecuteTool'] },
-      { id: 'media', zh: '生成与产物', en: 'Generation and artifacts', tools: ['ImageGen', 'VideoGen', 'Artifact', 'ArtifactControl', 'StructuredOutput'] },
-      { id: 'session', zh: '会话与计划', en: 'Session and planning', tools: ['AskUserQuestion', 'AskUserForStructuredInput', 'SendUserMessage', 'ReportFindings', 'PushNotification', 'EnterPlanMode', 'ExitPlanMode'] },
-      { id: 'worktree', zh: '工作树与调度', en: 'Worktrees and scheduling', tools: ['EnterWorktree', 'LeaveWorktree', 'CronCreate', 'CronList', 'CronDelete', 'TeamCreate', 'TeamDelete'] },
-    ]
-
-    const ALL_TOOLS = TOOL_GROUPS.flatMap(group => group.tools)
-
     /** The CLI values that mean "everything" or "nothing". */
     const TOOLS_ALL = 'default'
     const TOOLS_NONE = ''
@@ -281,18 +195,18 @@ window.__ModuleLoader__.load({
      * Read the stored whitelist into (mode, selected names).
      * @returns an explicit value wins; any other value is a name list.
      */
-    function readTools(value) {
-      if (value === TOOLS_ALL) return { all: true, names: new Set(ALL_TOOLS) }
+    function readTools(value, allTools) {
+      if (value === TOOLS_ALL) return { all: true, names: new Set(allTools) }
       if (value === TOOLS_NONE || value === undefined) return { all: false, names: new Set() }
       const names = value.split(',').map(n => n.trim()).filter(Boolean)
       return { all: false, names: new Set(names) }
     }
 
     /** Serialize a selection back into the CLI's comma-separated form. */
-    function writeTools(all, names) {
+    function writeTools(all, names, allTools) {
       if (all) return TOOLS_ALL
-      const ordered = ALL_TOOLS.filter(tool => names.has(tool))
-      const extra = [...names].filter(name => !ALL_TOOLS.includes(name)).sort()
+      const ordered = allTools.filter(tool => names.has(tool))
+      const extra = [...names].filter(name => !allTools.includes(name)).sort()
       return [...ordered, ...extra].join(',')
     }
 
@@ -505,7 +419,7 @@ window.__ModuleLoader__.load({
      * user can start broad and narrow down. The trigger shows a summary
      * instead of the raw comma list.
      */
-    function ToolPicker({ t, zh, value, onChange }) {
+    function ToolPicker({ t, zh, value, allTools, toolGroups, onChange }) {
       const [open, setOpen] = useState(false)
       const { all, names } = readTools(value)
       const ref = React.useRef(null)
@@ -528,14 +442,14 @@ window.__ModuleLoader__.load({
       const count = names.size
       const summary = all ? t.toolsAll
         : count === 0 ? t.toolsNone
-          : count <= 3 ? ALL_TOOLS.filter(x => names.has(x)).join(', ')
+          : count <= 3 ? allTools.filter(x => names.has(x)).join(', ')
             : t.toolsCount.replace('{n}', String(count))
 
       const toggleTool = (tool) => {
         const next = new Set(names)
         if (next.has(tool)) next.delete(tool)
         else next.add(tool)
-        onChange(writeTools(false, next))
+        onChange(writeTools(false, next, allTools))
       }
 
       const groupState = (group) => {
@@ -550,7 +464,7 @@ window.__ModuleLoader__.load({
           if (state === 'all') next.delete(tool)
           else next.add(tool)
         }
-        onChange(writeTools(false, next))
+        onChange(writeTools(false, next, allTools))
       }
 
       return h('div', { ref, style: { position: 'relative' } },
@@ -582,7 +496,7 @@ window.__ModuleLoader__.load({
           },
           role: 'listbox', 'aria-multiselectable': true,
         },
-          TOOL_GROUPS.map(group => {
+          toolGroups.map(group => {
             const state = groupState(group)
             return h('div', { key: group.id },
               h('label', {
@@ -672,7 +586,7 @@ window.__ModuleLoader__.load({
       }
 
       const zh = t === COPY.zh
-      const region = REGIONS.find(r => r.value === (form.env[REGION_KEY] ?? '')) ?? REGIONS[0]
+      const region = (state.regions ?? []).find(r => r.value === (form.env[REGION_KEY] ?? '')) ?? { required: [] }
       // Only the credentials this region can use; the rest would be noise or,
       // for the enterprise address, unusable.
       const shownAuthKeys = AUTH_ORDER.filter(key =>
@@ -684,7 +598,7 @@ window.__ModuleLoader__.load({
       const availableEfforts = pickedModel?.efforts ?? []
       const effortChoices = [
         { value: '', zh: '跟随模型默认', en: 'Model default' },
-        ...EFFORTS.filter(item => availableEfforts.includes(item.value)),
+        ...(state.efforts ?? []).filter(item => availableEfforts.includes(item.value)),
       ]
       const reasoningHint = pickedModel === undefined ? t.reasoningHint
         : availableEfforts.length === 0 ? (zh ? '该模型不支持思考等级。' : 'This model takes no reasoning level.')
@@ -730,7 +644,7 @@ window.__ModuleLoader__.load({
               h('select', {
                 style: S.select, value: form.contextWindow ?? '',
                 onChange: e => setField('contextWindow', e.target.value),
-              }, CONTEXT_WINDOWS.map(item => h('option', { key: item.value || 'default', value: item.value },
+              }, (state.contextWindows ?? []).map(item => h('option', { key: item.value || 'default', value: item.value },
                 zh ? item.zh : item.en)))),
           ),
         ),
@@ -836,6 +750,8 @@ window.__ModuleLoader__.load({
               h(ToolPicker, {
                 t, zh,
                 value: form.tools,
+                allTools: state.allTools,
+                toolGroups: state.toolGroups,
                 onChange: next => setField('tools', next),
               })),
             h('div', { style: S.divider }),
