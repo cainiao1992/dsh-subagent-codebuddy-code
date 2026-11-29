@@ -419,7 +419,7 @@ window.__ModuleLoader__.load({
      */
     function ToolPicker({ t, zh, value, allTools, toolGroups, onChange }) {
       const [open, setOpen] = useState(false)
-      const { all, names } = readTools(value)
+      const { all, names } = readTools(value, allTools)
       const ref = React.useRef(null)
 
       // A click outside the popover closes it, the way the host menus behave.

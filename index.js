@@ -230,10 +230,17 @@ export function apply(ctx, raw) {
       let timer
       const timeout = new Promise((_, reject) => {
         timer = setTimeout(() => {
+          const failure = new CodeBuddyFailure('query-run', 'timeout',
+            new Error(`exceeded ${runConfig.timeoutMs}ms`))
+          // settleRunResult masks every controller abort as 'aborted', so
+          // without logging here a timed-out run would leave no trace at all.
+          logFailure(failure)
           controller.abort(new Error('timed out'))
-          reject(new CodeBuddyFailure('query-run', 'timeout', new Error(`exceeded ${runConfig.timeoutMs}ms`)))
+          reject(failure)
         }, runConfig.timeoutMs)
       })
+      // attempt() attaches the race only after loadQuery() resolves; this
+      // swallows the rejection in that window so it cannot go unhandled.
       void timeout.catch(() => {})
 
       const options = {
