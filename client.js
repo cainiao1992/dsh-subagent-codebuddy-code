@@ -62,7 +62,9 @@ window.__ModuleLoader__.load({
         authMethodHint: 'How the child obtains credentials; exactly one method is active.',
         methodEnv: 'Environment variables',
         methodBrowser: 'Browser login',
-        browserLogin: 'Sign in / check status',
+        browserLogin: 'Browser sign-in',
+        loginNone: 'Not signed in — click Browser sign-in.',
+        accountRateLimited: 'Rate limited right now; the status will be available after the window resets.',
         logout: 'Log out',
         loginStarting: 'Starting the login…',
         loginAwaiting: 'Finish the login in your browser; the CLI stores the token and the child picks it up.',
@@ -122,7 +124,9 @@ window.__ModuleLoader__.load({
         authMethodHint: '子任务获取凭据的方式；两种方式同时只有一个生效。',
         methodEnv: '环境变量',
         methodBrowser: '浏览器登录',
-        browserLogin: '登录 / 查询状态',
+        browserLogin: '浏览器登录',
+        loginNone: '未登录——点击「浏览器登录」开始。',
+        accountRateLimited: '当前处于限流窗口，暂无法查询登录状态；窗口重置后自动恢复。',
         logout: '退出登录',
         loginStarting: '正在启动登录…',
         loginAwaiting: '请在浏览器中完成登录；token 由 CLI 自动保存，子任务直接使用。',
@@ -617,7 +621,10 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (login.state !== 'starting' && login.state !== 'awaiting') return undefined
         const timer = setInterval(() => {
-          jsonFetch('/login-state').then(setLogin).catch(() => {})
+          jsonFetch('/login-state').then((body) => {
+            setLogin(body)
+            if (body.state === 'success') loadAccount()
+          }).catch(() => {})
         }, 1500)
         return () => clearInterval(timer)
       }, [login.state])
@@ -645,6 +652,7 @@ window.__ModuleLoader__.load({
         } catch (error) {
           setLogin({ state: 'error', error: error.message })
         }
+        loadAccount()
       }
 
       const save = useCallback(async () => {
@@ -687,14 +695,26 @@ window.__ModuleLoader__.load({
         ? (zh ? `${pickedModel.name} 最大输入 ${pickedModel.maxWindow}` : `${pickedModel.name} accepts up to ${pickedModel.maxWindow}`)
         : t.contextHint
       const authMethod = form.authMethod ?? 'env'
-      // The login button doubles as the status check: authenticate returns
-      // userinfo immediately when the keyring already holds a valid token.
-      const loginSummary = login.state === 'starting' ? t.loginStarting
-        : login.state === 'success'
-          ? t.loggedInAs.replace('{n}', login.userinfo?.userNickname || login.userinfo?.userName || '—')
-          : login.state === 'error'
-            ? (AUTH_ERROR_COPY[login.errorType]?.[zh ? 'zh' : 'en'] ?? login.error ?? t.loginFailed)
-            : null
+      // Status comes from the free account probe; the browser flow's own state
+      // only takes precedence while a flow is actually running or just ended.
+      const authStatus = (() => {
+        if (login.state === 'starting') return { busy: true, text: t.loginStarting }
+        if (login.state === 'awaiting') return { busy: true, text: t.loginAwaiting }
+        if (login.state === 'success') {
+          return { ok: true, text: t.loggedInAs.replace('{n}', login.userinfo?.userNickname || login.userinfo?.userName || '—') }
+        }
+        if (login.state === 'error') {
+          return { error: AUTH_ERROR_COPY[login.errorType]?.[zh ? 'zh' : 'en'] ?? login.error ?? t.loginFailed }
+        }
+        if (account === null) return { busy: true, text: t.loading }
+        if (account.ok) {
+          return { ok: true, text: t.loggedInAs.replace('{n}', account.nickname || account.userName || '—') }
+        }
+        if (account.reason === 'not-signed-in') return { text: t.loginNone }
+        if (account.reason === 'rate-limited') return { text: t.accountRateLimited }
+        return { error: account.error }
+      })()
+      const signedIn = authStatus.ok === true
       const browserControl = h('div', {
         style: { display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-start' },
       },
@@ -703,10 +723,12 @@ window.__ModuleLoader__.load({
             type: 'button', style: S.btnSmall, onClick: startLogin,
             disabled: login.state === 'starting' || login.state === 'awaiting',
           }, login.state === 'starting' || login.state === 'awaiting' ? '…' : t.browserLogin),
-          login.state === 'success'
+          signedIn
             ? h('button', { type: 'button', style: S.btnSmall, onClick: doLogout }, t.logout)
             : null,
-          loginSummary ? h('span', { style: login.state === 'error' ? S.error : S.hint }, loginSummary) : null,
+          h('span', {
+            style: authStatus.error ? S.error : authStatus.ok ? S.status(true) : S.hint,
+          }, authStatus.ok ? h('span', { style: S.dot(true) }, null) || authStatus.text : authStatus.text),
         ),
         login.state === 'awaiting' && login.authUrl ? h('a', {
           href: login.authUrl, target: '_blank', rel: 'noreferrer noopener',
