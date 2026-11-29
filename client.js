@@ -152,16 +152,6 @@ window.__ModuleLoader__.load({
       },
     }
 
-    const CONTEXT_WINDOWS = [
-      { value: '', zh: '跟随模型窗口', en: 'Model window' },
-      { value: 'auto', zh: 'auto（自动）', en: 'auto' },
-      { value: '200k', zh: '200k', en: '200k' },
-      { value: '400k', zh: '400k', en: '400k' },
-      { value: '600k', zh: '600k', en: '600k' },
-      { value: '800k', zh: '800k', en: '800k' },
-      { value: '1m', zh: '1m（上限）', en: '1m (maximum)' },
-    ]
-
     /** Per-variable metadata: label copy and whether the value is a secret. */
     const AUTH_META = {
       CODEBUDDY_API_KEY: {
@@ -664,7 +654,7 @@ window.__ModuleLoader__.load({
               style: S.select,
               value: form.env[REGION_KEY] ?? '',
               onChange: e => setEnv(REGION_KEY, e.target.value),
-            }, REGIONS.map(item => h('option', { key: item.value || 'default', value: item.value },
+            }, (state.regions ?? []).map(item => h('option', { key: item.value || 'default', value: item.value },
               zh ? item.zh : item.en)))),
             ...shownAuthKeys.map(key => [
               h('div', { key: `${key}-d`, style: S.divider }),
