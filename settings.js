@@ -31,13 +31,14 @@ export const MODEL_ENV_KEYS = [
 ]
 
 /** Permission modes the CLI accepts, with the page's ordering. */
+/** Permission modes in order of how much they let an unattended child do. */
 export const PERMISSION_MODES = [
+  'default',
+  'plan',
   'dontAsk',
   'acceptEdits',
   'auto',
-  'plan',
   'bypassPermissions',
-  'default',
 ]
 
 /**

@@ -124,6 +124,50 @@ window.__ModuleLoader__.load({
      */
     const REGION_KEY = 'CODEBUDDY_INTERNET_ENVIRONMENT'
 
+    /**
+     * What each permission mode lets an unattended child do. The wording
+     * matters more than usual here: a delegated task runs with no one to
+     * answer a prompt, so "asks first" means "refused".
+     */
+    const PERMISSION_COPY = {
+      default: {
+        zh: 'default — 需要授权时直接拒绝（最安全）',
+        en: 'default — refuse anything needing approval (safest)',
+        zhHint: '子任务无人值守：涉及写入或命令会被拒绝，只能读。',
+        enHint: 'Unattended: writes and commands are refused, leaving read-only work.',
+      },
+      plan: {
+        zh: 'plan — 只做计划，不落地执行',
+        en: 'plan — plan only, no execution',
+        zhHint: '返回一份方案，不改文件、不跑命令。',
+        enHint: 'Returns a plan without changing files or running commands.',
+      },
+      dontAsk: {
+        zh: 'dontAsk — 只跑已预授权的，其余拒绝',
+        en: 'dontAsk — run pre-approved actions only',
+        zhHint: '配合 permissions.allow 白名单使用；其余直接拒绝。',
+        enHint: 'Pair with a permissions.allow list; everything else is refused.',
+      },
+      acceptEdits: {
+        zh: 'acceptEdits — 自动接受文件修改',
+        en: 'acceptEdits — accept file edits',
+        zhHint: '可读写文件；需要确认的操作仍被拒绝。',
+        enHint: 'Reads and writes files; anything still needing approval is refused.',
+      },
+      auto: {
+        zh: 'auto — 由分类器逐个判定',
+        en: 'auto — let the classifier decide',
+        zhHint: '减少打断，但保留安全边界；判定由 CLI 完成。',
+        enHint: 'Fewer refusals while keeping a safety boundary; the CLI decides.',
+      },
+      bypassPermissions: {
+        zh: 'bypassPermissions — 跳过绝大多数审批（危险）',
+        en: 'bypassPermissions — skip nearly all approval (risky)',
+        zhHint: '子任务将以你的用户权限读写文件、执行命令，仅用于可信任务。',
+        enHint: 'The child reads, writes and runs commands as you; trusted tasks only.',
+      },
+    }
+
     /** Reasoning-effort levels the CLI accepts for `--effort`. */
     const EFFORTS = [
       { value: '', zh: '跟随模型默认', en: 'Model default' },
@@ -818,11 +862,15 @@ window.__ModuleLoader__.load({
 
         h(Section, { title: t.permTitle },
           h('div', { style: S.panel },
-            h(Row, { label: t.permission, hint: t.permissionHint },
+            h(Row, {
+              label: t.permission,
+              hint: PERMISSION_COPY[form.permissionMode ?? 'default']?.[zh ? 'zhHint' : 'enHint'] ?? t.permissionHint,
+            },
               h('select', {
                 style: S.select, value: form.permissionMode,
                 onChange: e => setField('permissionMode', e.target.value),
-              }, state.permissionModes.map(mode => h('option', { key: mode, value: mode }, mode)))),
+              }, state.permissionModes.map(mode => h('option', { key: mode, value: mode },
+                PERMISSION_COPY[mode]?.[zh ? 'zh' : 'en'] ?? mode)))),
             h('div', { style: S.divider }),
             h(Row, { label: t.tools, hint: t.toolsHint },
               h(ToolPicker, {
