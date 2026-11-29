@@ -191,42 +191,30 @@ export async function readModelCatalog(signal, env) {
  * @returns {Promise<object>} Account projection.
  */
 export async function readAccount(env, signal) {
+  let session
   try {
     const mod = await import('@tencent-ai/agent-sdk')
-    if (typeof mod.query !== 'function') throw new Error('the SDK exports no query()')
-    const controller = new AbortController()
-    const onAbort = () => controller.abort(new Error('cancelled'))
-    signal?.addEventListener('abort', onAbort, { once: true })
-    const timer = setTimeout(() => controller.abort(new Error('timed out')), 30_000)
-    try {
-      const q = mod.query({
-        prompt: 'Reply with exactly: OK',
-        options: {
-          permissionMode: 'default',
-          tools: [],
-          persistSession: false,
-          maxTurns: 1,
-          abortController: controller,
-          env: { ...process.env, ...env },
-        },
-      })
-      // Drain the stream; the turn itself is a fixed reply and costs almost
-      // nothing, and accountInfo() needs an initialized transport.
-      for await (const message of q) {
-        if (message.type === 'result' && message.subtype !== 'success') break
-      }
-      const info = await q.accountInfo()
-      return {
-        ok: true,
-        uid: typeof info.uid === 'string' ? info.uid : undefined,
-        nickname: typeof info.userNickname === 'string' ? info.userNickname : undefined,
-        userName: typeof info.userName === 'string' ? info.userName : undefined,
-        type: typeof info.type === 'string' ? info.type : undefined,
-      }
-    } finally {
-      clearTimeout(timer)
-      signal?.removeEventListener('abort', onAbort)
-      try { await q.close() } catch { /* already closed */ }
+    const { path } = resolveBundledCli()
+    session = mod.unstable_v2_createSession({
+      cwd: process.cwd(),
+      pathToCodeBuddyCode: path,
+      env: { ...process.env, ...env },
+    })
+    // The account block rides on the initialize handshake, which is protocol
+    // setup between the CLI and its gateway — not a model call. This probe is
+    // free, unlike a query() turn, so it works even while rate limited.
+    const transport = await session.transport()
+    const response = await transport.sendControlRequest({ subtype: 'initialize' })
+    const account = response.account ?? {}
+    if (account.uid === undefined && account.userNickname === undefined) {
+      return { ok: false, reason: 'not-signed-in', error: 'the CLI reports no signed-in account' }
+    }
+    return {
+      ok: true,
+      uid: typeof account.uid === 'string' ? account.uid : undefined,
+      nickname: typeof account.userNickname === 'string' ? account.userNickname : undefined,
+      userName: typeof account.userName === 'string' ? account.userName : undefined,
+      type: typeof account.type === 'string' ? account.type : undefined,
     }
   } catch (error) {
     // Project the common cases into something the page can explain: quota
