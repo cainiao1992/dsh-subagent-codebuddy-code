@@ -1,0 +1,12 @@
+# Registers the dormant CodeBuddy Code provider and the model-facing tool that
+# delegates one self-contained task to it. No native process starts until a
+# delegation is requested.
+- insert:
+    - id: subagent-codebuddy-code
+      name: '@cainiao1992/dsh-subagent-codebuddy-code'
+    - id: tool-subagent-codebuddy-code
+      name: '@deepseek-ai/dsh-tool-subagent'
+      config:
+        provider: codebuddy-code
+        toolName: subagent_codebuddy_code
+        maxDepth: provider-managed

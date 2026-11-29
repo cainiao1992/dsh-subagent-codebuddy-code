@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "CodeBuddy Code subagent",
+    "description": "Adds the subagent_codebuddy_code tool to every Agent for delegating a task to CodeBuddy Code with its native login and settings. Each child runs unattended in the parent workspace as a fresh session and returns only its final answer. Requires the CodeBuddy CLI on PATH."
+  }
+}

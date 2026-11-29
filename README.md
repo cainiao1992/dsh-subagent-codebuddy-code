@@ -1,0 +1,72 @@
+# @cainiao1992/dsh-subagent-codebuddy-code
+
+One-shot CodeBuddy Code subagent provider for DeepSeek Harness, modelled on
+`@deepseek-ai/dsh-subagent-claude-code`.
+
+## Behavior
+
+The bundle registers two Host rows:
+
+- `subagent-codebuddy-code` — provider `codebuddy-code` on `ctx.subagents`.
+- `tool-subagent-codebuddy-code` — global tool `subagent_codebuddy_code` from
+  `@deepseek-ai/dsh-tool-subagent`.
+
+A delegation starts a fresh `codebuddy --print --output-format json` process in
+the parent session's workspace. The task is sent over stdin; CodeBuddy's built-in
+tools are disabled by default (`--tools ""`) and its
+native permission mode is `dontAsk`. The child uses the CLI's native login and
+settings; no credentials are read or forwarded by this plugin. The session is
+not persisted, and only the final answer text is returned to the parent Session.
+Reasoning, tool traffic, stderr, usage, and workspace diffs stay out of the
+parent log.
+
+Completion requires a JSON `result` frame with `subtype: "success"` (or an
+omitted subtype), `is_error: false`, and non-blank `result`. An error subtype,
+an invalid result, a non-zero exit, or no result frame settles the run as
+`stopReason: "error"` with a bounded diagnostic; raw child output is never
+exposed to the model. Cancellation and timeout settle as `aborted`; the managed
+process range is terminated on every path once the run settles.
+
+## Requirements
+
+- CodeBuddy Code CLI on `PATH` (`codebuddy`, or `cbc`), logged in natively.
+
+## Configuration
+
+Override the provider row in your own profile patch (do not edit this bundle's
+`cordis.patch.yml`, which is replaced on upgrade):
+
+```yaml
+- insert:
+    - id: subagent-codebuddy-code
+      name: '@cainiao1992/dsh-subagent-codebuddy-code'
+      config:
+        bin: codebuddy
+        providerName: codebuddy-code
+        model: ''            # empty = CLI default
+        permissionMode: dontAsk
+        tools: ''            # empty = disable all native tools
+        env: {}              # explicit environment overlay
+        timeoutMs: 600000
+        disposeGraceMs: 3000
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `providerName` | `codebuddy-code` | Registry name on `ctx.subagents` |
+| `bin` | `codebuddy` | Executable or absolute path to the CLI |
+| `model` | CLI default | Optional model id passed as `--model` |
+| `permissionMode` | `dontAsk` | `default`, `acceptEdits`, `auto`, `dontAsk`, `plan`, `bypassPermissions` |
+| `tools` | `''` | `--tools` whitelist; `''` disables all native tools |
+| `extraArgs` | `[]` | Extra CLI arguments appended verbatim |
+| `env` | `{}` | Explicit environment overlay after subprocess credential scrubbing |
+| `timeoutMs` | `600000` | Total budget; exceeding it aborts the run and terminates the CLI |
+| `disposeGraceMs` | `3000` | Termination grace for the managed process range |
+| `maxStdoutBytes` | `8388608` | Bounded stdout buffer |
+| `maxStderrBytes` | `16384` | Bounded stderr buffer |
+
+Enabling native CodeBuddy tools (`tools: "default"` or a comma-separated list)
+lets the child read, write, and run commands outside the DSH sandbox and without
+per-item approval. Only enable it for trusted tasks. Do not set
+`CODEBUDDY_IS_SANDBOX=1`; it skips high-risk confirmations and is intended only
+for isolated sandboxes.
