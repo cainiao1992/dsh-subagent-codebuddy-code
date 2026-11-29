@@ -3,7 +3,14 @@
  * Agent SDK's `query()` in the delegating session's workspace and exposes only
  * the final answer to the parent Session.
  *
- * The SDK spawns and owns the real CLI process. This provider resolves that
+ * Module map (start here):
+ *   index.js    — this file: provider registration, one run's lifecycle
+ *   shared.js   — config field definitions and the enums both halves consume
+ *   cli.js      — resolves the CLI payload bundled with the SDK
+ *   settings.js — HTTP routes for the settings page (validation lives in shared.js)
+ *   client.js   — browser half; renders the page from /state and /models
+ *
+ * The SDK spawns and owns the real CLI process. This bundle resolves that
  * payload explicitly (see cli.js) so a missing dependency is reported at its
  * source instead of surfacing as an opaque transport failure.
  */

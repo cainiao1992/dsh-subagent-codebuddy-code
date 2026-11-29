@@ -1,3 +1,22 @@
+/**
+ * Browser half of the CodeBuddy Code settings page.
+ *
+ * The DSH Client loader runs this file as a single factory — `require` only
+ * reaches host-provided modules (react, locale), so everything stays in one
+ * file, organized into numbered sections:
+ *
+ *   1. copy       — all page wording, en/zh side by side
+ *   2. data       — local constants (region key, per-mode copy, auth rows)
+ *   3. styles     — the S table; every rule uses a --dsw-alias token
+ *   4. helpers    — useCopy, jsonFetch, Row, Section
+ *   5. pickers    — ModelPicker, ToolPicker (the two stateful dropdowns)
+ *   6. page       — SettingsPage: section order, then the save footer
+ *
+ * Data the page renders (permission modes, regions, tool groups, model
+ * catalogue) comes from the Host's /state and /models; this file only owns
+ * wording. A new setting means: one row in shared.js FIELDS, one COPY pair
+ * here, one Row in section 6.
+ */
 window.__ModuleLoader__.load({
   id: '@cainiao1992/dsh-subagent-codebuddy-code',
   factory(require) {
@@ -5,17 +24,16 @@ window.__ModuleLoader__.load({
     const h = React.createElement
     const { useState, useEffect, useCallback, useMemo } = React
 
+    /** Route prefix shared with settings.js. */
     const BASE = '/dsh-codebuddy-code'
 
-    /* ---- copy ---------------------------------------------------------- */
+    /* ---- 1. copy ------------------------------------------------------- */
 
     const COPY = {
+      // 每个键都成对出现：en 与 zh 同序。新增键时两份都要加。
       en: {
         title: 'CodeBuddy Code',
         subtitle: 'Model, authentication, permissions and CLI environment for the CodeBuddy subagent.',
-        ready: 'Ready',
-        notReady: 'Not ready',
-        unavailable: 'No usable CodeBuddy CLI was found',
         modelTitle: 'Model',
         model: 'Default model',
         modelHint: 'Read from the CLI catalogue; reload to refresh.',
@@ -58,9 +76,6 @@ window.__ModuleLoader__.load({
       zh: {
         title: 'CodeBuddy Code',
         subtitle: '配置 CodeBuddy 子智能体的模型、登录认证、权限与 CLI 环境。',
-        ready: '可用',
-        notReady: '不可用',
-        unavailable: '未找到可用的 CodeBuddy CLI',
         modelTitle: '模型',
         model: '默认模型',
         modelHint: '从 CLI 模型目录读取，可点「重新读取」刷新。',
@@ -102,10 +117,9 @@ window.__ModuleLoader__.load({
       },
     }
 
-    /**
-     * The deployment region the CLI talks to. An empty value means the
-     * variable is unset, which is how the overseas service is selected.
-     */
+    /* ---- 2. data ------------------------------------------------------- */
+
+    /** The env key that selects the deployment region. */
     const REGION_KEY = 'CODEBUDDY_INTERNET_ENVIRONMENT'
 
     /**
@@ -203,7 +217,7 @@ window.__ModuleLoader__.load({
     /** Variables in the order a region shows them. */
     const AUTH_ORDER = ['CODEBUDDY_API_KEY', 'CODEBUDDY_BASE_URL', 'CODEBUDDY_AUTH_TOKEN', 'CODEBUDDY_CUSTOM_HEADERS']
 
-    /* ---- styles, in one place so every row shares the host rhythm ------- */
+    /* ---- 3. styles ----------------------------------------------------- */
 
     const S = {
       page: {
@@ -273,12 +287,6 @@ window.__ModuleLoader__.load({
         width: 6, height: 6, borderRadius: 999, flex: 'none',
         background: ok ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-error-primary)',
       }),
-      mono: {
-        fontFamily: 'var(--dsw-alias-font-mono, ui-monospace, SFMono-Regular, monospace)',
-        fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-secondary)',
-        overflowWrap: 'anywhere',
-      },
-
       btn: (primary) => ({
         font: 'inherit', fontSize: 13, lineHeight: '20px',
         height: 32, padding: '0 14px', borderRadius: 'var(--dsw-radius-md)',
@@ -300,7 +308,7 @@ window.__ModuleLoader__.load({
       },
     }
 
-    /* ---- helpers ------------------------------------------------------- */
+    /* ---- 4. helpers ----------------------------------------------------- */
 
     function useCopy() {
       return useMemo(() => {
@@ -345,7 +353,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /* ---- the model picker ----------------------------------------------- */
+    /* ---- 5. pickers ----------------------------------------------------- */
 
     /**
      * The default model, chosen from the catalogue the CLI itself reads.
@@ -401,7 +409,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /* ---- the tool picker ----------------------------------------------- */
+
 
     /**
      * A dropdown holding the built-in tools by group. Every group has a
@@ -523,7 +531,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /* ---- the page ------------------------------------------------------ */
+    /* ---- 6. page -------------------------------------------------------- */
 
     /** Window label for a token count, matching the option style. */
     function windowChoicesLabel(tokens) {

@@ -7,6 +7,13 @@
  * enums in one place is what stops "the page offers a value the provider
  * rejects" from recurring when a field is added.
  *
+ * Sections:
+ *   1. enums        — permission modes, efforts, context windows
+ *   2. regions      — deployment regions and the credentials each needs
+ *   3. env keys     — the allowlist the child may receive
+ *   4. tools        — the built-in tool groups
+ *   5. fields       — the configuration schema and its validation
+ *
  * @module @cainiao1992/dsh-subagent-codebuddy-code/shared
  */
 

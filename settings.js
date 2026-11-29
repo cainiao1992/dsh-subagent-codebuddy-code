@@ -5,6 +5,11 @@
  * owned by shared.js, the CLI payload by cli.js, and the model catalogue by
  * the SDK itself, so this module stays short and has one reason to change.
  *
+ * Routes (prefix: ROUTE_PREFIX):
+ *   GET  /state     — settings snapshot, cli payload check, the shared enums
+ *   POST /settings  — validated patch, persisted through the config editor
+ *   POST /models    — the CLI's model catalogue, for the page's dropdowns
+ *
  * @module @cainiao1992/dsh-subagent-codebuddy-code/settings
  */
 
