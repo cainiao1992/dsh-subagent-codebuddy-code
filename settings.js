@@ -42,6 +42,33 @@ export const PERMISSION_MODES = [
 ]
 
 /**
+ * Resolve the CLI payload bundled with the Agent SDK and the Node binary that
+ * runs it. Kept here so the settings route does not depend on provider-side
+ * launch state.
+ * @returns {{base: string[], cwd: string, env: object} | undefined} ACP launch parts.
+ */
+async function sdkAcpParts() {
+  try {
+    const { createRequire } = await import('node:module')
+    const { dirname, join } = await import('node:path')
+    const { existsSync } = await import('node:fs')
+    const require = createRequire(import.meta.url)
+    let dir = dirname(require.resolve('@tencent-ai/agent-sdk'))
+    let cli
+    for (let depth = 0; depth < 6; depth += 1) {
+      const candidate = join(dir, 'cli', 'bin', 'codebuddy')
+      if (existsSync(candidate)) { cli = candidate; break }
+      dir = dirname(dir)
+    }
+    if (cli === undefined) return undefined
+    // `node` from PATH is enough here; ACP probing is best-effort and times out.
+    return { base: ['node', cli], cwd: process.cwd(), env: {} }
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * Ask a short-lived ACP session for the model catalogue.
  *
  * `~/.codebuddy/models.json` lists only the user's custom models, so it cannot
@@ -56,7 +83,12 @@ export const PERMISSION_MODES = [
  * @param {AbortSignal} signal - Bound on the whole exchange.
  * @returns {Promise<{models: object[], currentModelId?: string}>} Catalogue.
  */
-export async function readAcpModelCatalog(parts, signal) {
+export async function readAcpModelCatalog(partsOverride, signalOverride) {
+  const parts = partsOverride ?? await sdkAcpParts()
+  const signal = signalOverride
+  if (parts === undefined) {
+    throw new Error('the bundled CodeBuddy CLI is unavailable for the model catalogue')
+  }
   const { spawn } = await import('node:child_process')
   const child = spawn(parts.base[0], [...parts.base.slice(1), '--acp', '--acp-transport', 'stdio'], {
     cwd: parts.cwd,
