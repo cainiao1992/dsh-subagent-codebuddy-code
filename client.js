@@ -54,6 +54,18 @@ window.__ModuleLoader__.load({
         authHintEndpoint: 'This region also needs the enterprise service address, otherwise requests cannot reach it.',
         authTitle: 'Login and authentication',
         authHint: 'Passed to the child process. Non-interactive runs always use CODEBUDDY_API_KEY.',
+        authMethod: 'Login method',
+        authMethodHint: 'How the child obtains credentials; exactly one method is active.',
+        methodEnv: 'Environment variables',
+        methodBrowser: 'Browser login',
+        browserLogin: 'Sign in / check status',
+        logout: 'Log out',
+        loginStarting: 'Starting the login…',
+        loginAwaiting: 'Finish the login in your browser; the CLI stores the token and the child picks it up.',
+        loginOpen: 'Open the login page',
+        loggedInAs: 'Logged in as {n}',
+        loginFailed: 'Login failed',
+        envInactive: 'Stored environment credentials are kept but inactive while browser login is selected.',
         envTitle: 'Environment variables',
         envHint: 'Extra variables for the CLI process.',
         envAdd: 'Add',
@@ -98,6 +110,18 @@ window.__ModuleLoader__.load({
         authHintEndpoint: '该区域还需填写企业服务地址，否则请求无法指向企业服务。',
         authTitle: '🔐 登录认证',
         authHint: '注入子进程；非交互模式始终使用 CODEBUDDY_API_KEY。',
+        authMethod: '登录方式',
+        authMethodHint: '子任务获取凭据的方式；两种方式同时只有一个生效。',
+        methodEnv: '环境变量',
+        methodBrowser: '浏览器登录',
+        browserLogin: '登录 / 查询状态',
+        logout: '退出登录',
+        loginStarting: '正在启动登录…',
+        loginAwaiting: '请在浏览器中完成登录；token 由 CLI 自动保存，子任务直接使用。',
+        loginOpen: '打开登录页',
+        loggedInAs: '已登录：{n}',
+        loginFailed: '登录失败',
+        envInactive: '浏览器登录模式下，已保存的环境变量凭据保留但未启用。',
         envTitle: '环境变量',
         envHint: '为 CLI 进程追加的变量。',
         envAdd: '添加',
@@ -169,6 +193,21 @@ window.__ModuleLoader__.load({
         zhHint: '子任务将以你的用户权限读写文件、执行命令，仅用于可信任务。',
         enHint: 'The child reads, writes and runs commands as you; trusted tasks only.',
       },
+    }
+
+    /** Login methods offered by the page; values are the FIELDS.authMethod enum. */
+    const AUTH_METHODS = [
+      { value: 'env', zh: '环境变量', en: 'Environment variables' },
+      { value: 'browser', zh: '浏览器登录', en: 'Browser login' },
+    ]
+
+    /** Wording for the SDK's AuthenticationError types. */
+    const AUTH_ERROR_COPY = {
+      timeout: { zh: '登录超时（5 分钟），请重试。', en: 'The login window timed out (5 minutes); try again.' },
+      cancelled: { zh: '登录流程已被取消。', en: 'The login flow was cancelled.' },
+      network_error: { zh: '登录过程出现网络错误。', en: 'A network error occurred during login.' },
+      invalid_method: { zh: '当前区域或登录方式不受支持。', en: 'This region or login method is not supported.' },
+      auth_failed: { zh: '认证失败。', en: 'Authentication failed.' },
     }
 
     /** Per-variable metadata: label copy. Masking follows the Host's
@@ -531,6 +570,7 @@ window.__ModuleLoader__.load({
       const [status, setStatus] = useState({ kind: 'idle' })
       const [newKey, setNewKey] = useState('')
       const [catalog, setCatalog] = useState({ models: [], loading: true })
+      const [login, setLogin] = useState({ state: 'idle' })
 
       const loadModels = useCallback(async () => {
         setCatalog(prev => ({ ...prev, loading: true }))
@@ -552,6 +592,21 @@ window.__ModuleLoader__.load({
         return () => { cancelled = true }
       }, [])
 
+      // Restore the last known login state (Host memory), then poll only
+      // while a flow runs; idle/success/error are terminal for the UI.
+      useEffect(() => {
+        let cancelled = false
+        jsonFetch('/login-state').then((body) => { if (!cancelled) setLogin(body) }).catch(() => {})
+        return () => { cancelled = true }
+      }, [])
+      useEffect(() => {
+        if (login.state !== 'starting' && login.state !== 'awaiting') return undefined
+        const timer = setInterval(() => {
+          jsonFetch('/login-state').then(setLogin).catch(() => {})
+        }, 1500)
+        return () => clearInterval(timer)
+      }, [login.state])
+
       const setField = useCallback((key, value) => setForm(prev => ({ ...prev, [key]: value })), [])
       const setEnv = useCallback((key, value) => setForm((prev) => {
         const env = { ...prev.env }
@@ -559,6 +614,23 @@ window.__ModuleLoader__.load({
         else env[key] = value
         return { ...prev, env }
       }), [])
+
+      const startLogin = async () => {
+        try {
+          setLogin(await jsonFetch('/login', { method: 'POST' }))
+        } catch {
+          // Another flow may be running (409): adopt its current state.
+          jsonFetch('/login-state').then(setLogin).catch(() => {})
+        }
+      }
+      const doLogout = async () => {
+        try {
+          await jsonFetch('/logout', { method: 'POST' })
+          setLogin({ state: 'idle' })
+        } catch (error) {
+          setLogin({ state: 'error', error: error.message })
+        }
+      }
 
       const save = useCallback(async () => {
         setStatus({ kind: 'saving' })
@@ -599,6 +671,35 @@ window.__ModuleLoader__.load({
       const windowHint = pickedModel?.maxWindow
         ? (zh ? `${pickedModel.name} 最大输入 ${pickedModel.maxWindow}` : `${pickedModel.name} accepts up to ${pickedModel.maxWindow}`)
         : t.contextHint
+      const authMethod = form.authMethod ?? 'env'
+      // The login button doubles as the status check: authenticate returns
+      // userinfo immediately when the keyring already holds a valid token.
+      const loginSummary = login.state === 'starting' ? t.loginStarting
+        : login.state === 'success'
+          ? t.loggedInAs.replace('{n}', login.userinfo?.userNickname || login.userinfo?.userName || '—')
+          : login.state === 'error'
+            ? (AUTH_ERROR_COPY[login.errorType]?.[zh ? 'zh' : 'en'] ?? login.error ?? t.loginFailed)
+            : null
+      const browserControl = h('div', {
+        style: { display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-start' },
+      },
+        h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+          h('button', {
+            type: 'button', style: S.btnSmall, onClick: startLogin,
+            disabled: login.state === 'starting' || login.state === 'awaiting',
+          }, login.state === 'starting' || login.state === 'awaiting' ? '…' : t.browserLogin),
+          login.state === 'success'
+            ? h('button', { type: 'button', style: S.btnSmall, onClick: doLogout }, t.logout)
+            : null,
+          loginSummary ? h('span', { style: login.state === 'error' ? S.error : S.hint }, loginSummary) : null,
+        ),
+        login.state === 'awaiting' && login.authUrl ? h('a', {
+          href: login.authUrl, target: '_blank', rel: 'noreferrer noopener',
+          style: { fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-link)', wordBreak: 'break-all' },
+        }, `${t.loginOpen}: ${login.authUrl}`) : null,
+        login.state === 'awaiting' ? h('div', { style: S.hint }, t.loginAwaiting) : null,
+      )
+      const storedCredentials = (state.secretEnvKeys ?? []).some(key => form.env[key])
       const customKeys = Object.keys(form.env)
         .filter(k => k !== REGION_KEY && !AUTH_ORDER.includes(k)).sort()
       const addKey = () => {
@@ -667,35 +768,50 @@ window.__ModuleLoader__.load({
               onChange: e => setEnv(REGION_KEY, e.target.value),
             }, (state.regions ?? []).map(item => h('option', { key: item.value || 'default', value: item.value },
               zh ? item.zh : item.en)))),
-            ...shownAuthKeys.map(key => [
-              h('div', { key: `${key}-d`, style: S.divider }),
-              h(Row, {
-                key,
-                label: AUTH_META[key][zh ? 'zh' : 'en'],
-                mono: false,
-                required: region.required.includes(key),
-                hint: AUTH_META[key][zh ? 'zhHint' : 'enHint'],
-              }, h('input', {
-                style: S.input,
-                type: secretEnvKeys.has(key) ? 'password' : 'text',
-                spellCheck: false, autoComplete: 'off', placeholder: '—',
-                value: form.env[key] ?? '',
-                onChange: e => setEnv(key, e.target.value),
-              })),
+            h('div', { style: S.divider }),
+            h(Row, { label: t.authMethod, hint: t.authMethodHint },
+              h('select', {
+                style: S.select, value: authMethod,
+                onChange: e => setField('authMethod', e.target.value),
+              }, AUTH_METHODS.map(item => h('option', { key: item.value, value: item.value },
+                zh ? item.zh : item.en)))),
+            ...(authMethod === 'browser' ? [
+              h('div', { key: 'browser-d', style: S.divider }),
+              h(Row, { key: 'browser', label: t.browserLogin }, browserControl),
+              storedCredentials
+                ? h('div', { key: 'browser-hint', style: { ...S.hint, padding: '6px 0 2px' } }, t.envInactive)
+                : null,
+            ] : [
+              ...shownAuthKeys.map(key => [
+                h('div', { key: `${key}-d`, style: S.divider }),
+                h(Row, {
+                  key,
+                  label: AUTH_META[key][zh ? 'zh' : 'en'],
+                  mono: false,
+                  required: region.required.includes(key),
+                  hint: AUTH_META[key][zh ? 'zhHint' : 'enHint'],
+                }, h('input', {
+                  style: S.input,
+                  type: secretEnvKeys.has(key) ? 'password' : 'text',
+                  spellCheck: false, autoComplete: 'off', placeholder: '—',
+                  value: form.env[key] ?? '',
+                  onChange: e => setEnv(key, e.target.value),
+                })),
+              ]),
+              // Where the key for this region comes from, when the platform
+              // publishes one. Enterprise deployments have no self-service page.
+              region.keysUrl === null ? null : [
+                h('div', { key: 'keys-d', style: S.divider }),
+                h('div', { key: 'keys', style: { ...S.field, gridTemplateColumns: 'minmax(150px, 244px) minmax(0, 1fr)' } },
+                  h('div', { style: { ...S.labelCol, paddingTop: 6 } }, h('div', { style: S.label }, t.getKey)),
+                  h('div', { style: { paddingTop: 6 } },
+                    h('a', {
+                      href: region.keysUrl, target: '_blank', rel: 'noreferrer noopener',
+                      style: { fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-link)', wordBreak: 'break-all' },
+                    }, region.keysUrl)),
+                ),
+              ],
             ]),
-            // Where the key for this region comes from, when the platform
-            // publishes one. Enterprise deployments have no self-service page.
-            region.keysUrl === null ? null : [
-              h('div', { key: 'keys-d', style: S.divider }),
-              h('div', { key: 'keys', style: { ...S.field, gridTemplateColumns: 'minmax(150px, 244px) minmax(0, 1fr)' } },
-                h('div', { style: { ...S.labelCol, paddingTop: 6 } }, h('div', { style: S.label }, t.getKey)),
-                h('div', { style: { paddingTop: 6 } },
-                  h('a', {
-                    href: region.keysUrl, target: '_blank', rel: 'noreferrer noopener',
-                    style: { fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-link)', wordBreak: 'break-all' },
-                  }, region.keysUrl)),
-              ),
-            ],
           ),
         ),
 

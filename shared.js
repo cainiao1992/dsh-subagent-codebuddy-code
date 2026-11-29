@@ -188,17 +188,73 @@ export const ALLOWED_ENV_KEYS = new Set([
   'CODEBUDDY_MODEL',
 ])
 
-/** Keys whose values must never be echoed back to the settings page. */
-export const SECRET_ENV_KEYS = new Set([
+/**
+ * Credential variables that authenticate the child. In browser-login mode
+ * these are blanked (see withoutCredentialEnv); the same set is also the
+ * list whose values are masked in the settings page.
+ */
+export const CREDENTIAL_ENV_KEYS = [
   'CODEBUDDY_API_KEY',
   'CODEBUDDY_AUTH_TOKEN',
-])
+]
+
+/** Keys whose values must never be echoed back to the settings page. */
+export const SECRET_ENV_KEYS = new Set(CREDENTIAL_ENV_KEYS)
 
 /** Mask a secret, keeping only a short suffix for recognition. */
 export function maskSecret(value) {
   if (typeof value !== 'string' || value === '') return ''
   const suffix = value.slice(-4)
   return `••••${suffix}`
+}
+
+/**
+ * Map a configured region to the SDK's authenticate/logout parameters. The
+ * region is a REGIONS value; anything outside the list is a configuration
+ * error, since a hand-edited row would otherwise silently point the login
+ * flow at the wrong service.
+ * @param {string} region - REGIONS.value (empty string = overseas default).
+ * @param {Record<string, string>} env - The provider env row.
+ * @returns {{environment: string} | {endpoint: string}}
+ */
+export function authEnvironmentFor(region, env) {
+  if (region === 'selfhosted') {
+    const endpoint = env.CODEBUDDY_BASE_URL
+    if (!endpoint) {
+      throw new Error('CODEBUDDY_BASE_URL must be configured for the self-hosted region')
+    }
+    return { endpoint }
+  }
+  const environments = { '': 'external', internal: 'internal', ioa: 'ioa', cloudhosted: 'cloudhosted' }
+  const environment = environments[region]
+  if (environment === undefined) throw new Error(`unknown region for browser login: ${region}`)
+  return { environment }
+}
+
+/**
+ * A copy of env with the credential variables blanked. Browser login must
+ * not see the stored credentials, and an empty string also overrides any
+ * value inherited from the Host's own process environment (the CLI treats
+ * an empty value as unset).
+ */
+export function withoutCredentialEnv(env) {
+  const filtered = { ...env }
+  for (const key of CREDENTIAL_ENV_KEYS) filtered[key] = ''
+  return filtered
+}
+
+/**
+ * Project SDK userinfo for the settings page. The token must never leave
+ * the Host, so only the display fields are carried across.
+ */
+export function publicUserinfo(userinfo) {
+  if (userinfo === undefined || userinfo === null) return undefined
+  return {
+    userId: String(userinfo.userId ?? ''),
+    userName: String(userinfo.userName ?? ''),
+    userNickname: String(userinfo.userNickname ?? ''),
+    enterprise: typeof userinfo.enterprise === 'string' ? userinfo.enterprise : undefined,
+  }
 }
 
 /** Whether a string is a masked value produced by maskSecret. */
@@ -233,6 +289,7 @@ export const ALL_TOOLS = TOOL_GROUPS.flatMap(group => group.tools)
  */
 export const FIELDS = {
   providerName: { type: 'string', default: 'codebuddy-code', editable: false, nonEmpty: true },
+  authMethod: { type: 'string', default: 'env', editable: true, enum: ['env', 'browser'] },
   model: { type: 'string', default: '', editable: true },
   permissionMode: { type: 'string', default: 'acceptEdits', editable: true, enum: PERMISSION_MODES, nonEmpty: true },
   tools: { type: 'string', default: 'default', editable: true },

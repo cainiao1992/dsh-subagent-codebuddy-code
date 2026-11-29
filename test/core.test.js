@@ -162,6 +162,49 @@ test('settingsPatch blocks environment variables outside the allowlist', async (
   assert.doesNotThrow(() => patch({ env: { CODEBUDDY_API_KEY: 'x' } }, current))
 })
 
+test('authMethod is a validated field', () => {
+  assert.equal(resolveConfig({}).authMethod, 'env')
+  assert.throws(() => resolveConfig({ authMethod: 'bogus' }), /unsupported authMethod/)
+  const current = resolveConfig(undefined)
+  assert.deepEqual(settingsPatch({ authMethod: 'browser' }, current), { authMethod: 'browser' })
+})
+
+test('authEnvironmentFor maps regions to the SDK auth parameters', async () => {
+  const { authEnvironmentFor } = await import('../shared.js')
+  assert.deepEqual(authEnvironmentFor('', {}), { environment: 'external' })
+  assert.deepEqual(authEnvironmentFor('internal', {}), { environment: 'internal' })
+  assert.deepEqual(authEnvironmentFor('ioa', {}), { environment: 'ioa' })
+  assert.deepEqual(authEnvironmentFor('cloudhosted', {}), { environment: 'cloudhosted' })
+  assert.deepEqual(authEnvironmentFor('selfhosted', { CODEBUDDY_BASE_URL: 'https://corp.example' }),
+    { endpoint: 'https://corp.example' })
+  assert.throws(() => authEnvironmentFor('selfhosted', {}), /CODEBUDDY_BASE_URL/)
+  assert.throws(() => authEnvironmentFor('bogus', {}), /unknown region/)
+})
+
+test('withoutCredentialEnv blanks credentials and keeps the rest', async () => {
+  const { withoutCredentialEnv } = await import('../shared.js')
+  const env = {
+    CODEBUDDY_API_KEY: 'key', CODEBUDDY_AUTH_TOKEN: 'token',
+    CODEBUDDY_BASE_URL: 'https://corp.example', MAX_THINKING_TOKENS: '8',
+  }
+  const filtered = withoutCredentialEnv(env)
+  assert.equal(filtered.CODEBUDDY_API_KEY, '')
+  assert.equal(filtered.CODEBUDDY_AUTH_TOKEN, '')
+  assert.equal(filtered.CODEBUDDY_BASE_URL, 'https://corp.example')
+  assert.equal(filtered.MAX_THINKING_TOKENS, '8')
+  assert.equal(env.CODEBUDDY_API_KEY, 'key', 'input untouched')
+})
+
+test('publicUserinfo strips the token', async () => {
+  const { publicUserinfo } = await import('../shared.js')
+  const projected = publicUserinfo({
+    userId: 'u1', userName: 'name', userNickname: 'nick', token: 'secret',
+    enterpriseId: 'e1', enterprise: 'corp',
+  })
+  assert.deepEqual(projected, { userId: 'u1', userName: 'name', userNickname: 'nick', enterprise: 'corp' })
+  assert.equal(publicUserinfo(undefined), undefined)
+})
+
 test('settingsPatch keeps the old secret when a masked value is submitted', async () => {
   const { settingsPatch: patch } = await import('../settings.js')
   const current = resolveConfig({ env: { CODEBUDDY_API_KEY: 'sk-secret-1234' } })

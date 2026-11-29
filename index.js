@@ -20,7 +20,7 @@ import { accessSync, constants, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { resolveBundledCli, SDK_PACKAGE } from './cli.js'
 import { registerSettingsRoutes } from './settings.js'
-import { resolveConfig } from './shared.js'
+import { resolveConfig, withoutCredentialEnv } from './shared.js'
 
 export const name = 'subagent-codebuddy-code'
 export const inject = ['subagents']
@@ -248,7 +248,10 @@ export function apply(ctx, raw) {
         permissionMode: runConfig.permissionMode,
         tools: toolList(runConfig.tools),
         persistSession: false,
-        env: runConfig.env,
+        // Browser mode delegates authentication to the CLI's keyring token:
+        // the credential variables are blanked so neither the stored config
+        // nor the Host's own process environment can override it.
+        env: runConfig.authMethod === 'browser' ? withoutCredentialEnv(runConfig.env) : runConfig.env,
         pathToCodeBuddyCode: resolveBundledCli().path,
       }
       if (runConfig.model !== '') options.model = runConfig.model

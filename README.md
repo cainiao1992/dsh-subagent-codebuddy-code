@@ -29,8 +29,10 @@ CLI process before the host reports disposal.
 
 - The CodeBuddy CLI payload ships inside `@tencent-ai/agent-sdk` (a hard
   dependency, about 227 MB installed). No separate CodeBuddy install needed.
-- Log in once (interactively or with an environment variable) before the first
-  delegation; the child reuses whatever credentials the CLI already has.
+- Log in once before the first delegation — either interactively with a
+  browser (the settings page drives the SDK's authenticate flow) or with an
+  environment variable; the child reuses whatever credentials the CLI
+  already has.
 - If neither the payload nor a usable CLI can be started, a delegation fails at
   startup with a configuration diagnostic instead of trying some other product.
 
@@ -41,10 +43,19 @@ After enabling the bundle, open **Settings → CodeBuddy Code**:
 - **Model** — the dropdown reads the catalogue the CLI itself publishes
   (context window, reasoning effort levels, credit multiplier), with a reload
   button. Thinking effort follows the selected model's supported levels.
-- **🔐 Login and authentication** — service region plus
-  `CODEBUDDY_API_KEY`, `CODEBUDDY_AUTH_TOKEN`, `CODEBUDDY_CUSTOM_HEADERS` and
-  `CODEBUDDY_BASE_URL` as each region requires. Secret values are masked in
-  the page and never echoed back after saving; submit an empty value to clear.
+- **🔐 Login and authentication** — service region plus a login method;
+  the two methods are mutually exclusive and exactly one is active:
+  - **Environment variables** — `CODEBUDDY_API_KEY`,
+    `CODEBUDDY_AUTH_TOKEN`, `CODEBUDDY_CUSTOM_HEADERS` and
+    `CODEBUDDY_BASE_URL` as each region requires. Secret values are masked in
+    the page and never echoed back after saving; submit an empty value to clear.
+  - **Browser login** — runs the SDK's `unstable_v2_authenticate` flow: the
+    Host opens the login page in your browser (desktop profiles) and the page
+    shows the link as a fallback. The button doubles as a status check — when
+    the CLI already holds a valid keyring token it answers immediately with
+    the account name. "Log out" clears the cached token. Stored environment
+    credentials are kept but not passed to the child while this method is
+    selected.
 - **Environment variables** — a closed allowlist of `CODEBUDDY_*` and
   `MAX_THINKING_TOKENS`-style entries. Names outside the list are rejected.
 - **Permission mode, native tool whitelist, run timeout.**
@@ -65,6 +76,7 @@ Override the provider row in your own profile patch (do not edit this bundle's
       name: '@cainiao1992/dsh-subagent-codebuddy-code'
       config:
         providerName: codebuddy-code
+        authMethod: env      # env = credential variables; browser = CLI keyring token
         model: ''            # empty = CLI default
         permissionMode: acceptEdits
         tools: default       # default = all built-in tools; '' = none
@@ -77,6 +89,7 @@ Override the provider row in your own profile patch (do not edit this bundle's
 | Field | Default | Meaning |
 |---|---|---|
 | `providerName` | `codebuddy-code` | Registry name on `ctx.subagents` |
+| `authMethod` | `env` | `env` passes the credential variables to the child; `browser` blanks them and relies on the token cached by a browser login (the SDK's authenticate flow above) |
 | `model` | CLI default | Optional model id |
 | `permissionMode` | `acceptEdits` | File edits run without a prompt; commands are refused. `bypassPermissions` allows both. |
 | `tools` | `default` | `default` enables all built-in tools, `''` disables all |
