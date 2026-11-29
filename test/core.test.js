@@ -1,5 +1,6 @@
 /**
- * Unit tests for the pure validation and serialization helpers.
+ * Unit tests for the pure validation and serialization helpers, plus a load
+ * smoke test for the browser bundle.
  *
  * These run with the built-in test runner and no dependencies: `node --test`.
  */
@@ -207,8 +208,9 @@ test('checkField rejects unknown fields', () => {
   assert.throws(() => checkField('nope', 'x'), /unknown configuration field/)
 })
 
-test('settingsPatch documents the json content-type contract', async () => {
-  // The route guard is enforced at the HTTP layer; this pins the expectation.
+test('route prefix stays in sync with the client BASE constant', async () => {
+  // client.js cannot import this module, so it keeps a literal BASE copy; this
+  // pin makes a one-sided rename loud.
   const { ROUTE_PREFIX } = await import('../settings.js')
   assert.equal(ROUTE_PREFIX, '/dsh-codebuddy-code')
 })
@@ -223,6 +225,25 @@ test('state enum payloads carry value/label shape the page renders', async () =>
     }
   }
   assert.ok(TOOL_GROUPS.every(g => typeof g.id === 'string' && g.tools.length > 0))
+})
+
+test('client bundle loads and exposes the loader contract', async () => {
+  // The browser half cannot import host modules under node --test; a stubbed
+  // loader is the only way to execute it here. This catches load-level
+  // breakage only — component behaviour still needs the running host.
+  let definition
+  globalThis.window = { __ModuleLoader__: { load: (value) => { definition = value } } }
+  try {
+    await import('../client.js')
+  } finally {
+    delete globalThis.window
+  }
+  assert.equal(definition.id, '@cainiao1992/dsh-subagent-codebuddy-code')
+  // The factory only defines symbols (hooks are never called), so an empty
+  // require stub is enough to run its body.
+  const plugin = definition.factory(() => ({}))
+  assert.deepEqual(plugin.inject, ['slots'])
+  assert.equal(typeof plugin.apply, 'function')
 })
 
 test('contextWindowChoices filters by model ceiling', async () => {

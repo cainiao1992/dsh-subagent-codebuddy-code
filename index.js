@@ -18,14 +18,13 @@
 import { randomUUID } from 'node:crypto'
 import { accessSync, constants, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
-import { resolveBundledCli } from './cli.js'
+import { resolveBundledCli, SDK_PACKAGE } from './cli.js'
 import { registerSettingsRoutes } from './settings.js'
 import { resolveConfig } from './shared.js'
 
 export const name = 'subagent-codebuddy-code'
 export const inject = ['subagents']
 
-const SDK_PACKAGE = '@tencent-ai/agent-sdk'
 const MAX_DIAGNOSTIC_BYTES = 4_096
 const DIAGNOSTIC_TRUNCATION_SUFFIX = '\n[diagnostic truncated]'
 
@@ -163,6 +162,9 @@ export function apply(ctx, raw) {
   let current = config
   const currentConfig = () => current
 
+  // configEditor is probed instead of injected on purpose: delegations must
+  // keep working in profiles without it; only settings-page saving degrades,
+  // and the throw below is that degradation.
   const persist = async (patch) => {
     const entry = ctx.fiber?.entry
     const editor = ctx.get?.('configEditor')
@@ -170,11 +172,7 @@ export function apply(ctx, raw) {
       throw new Error('this profile cannot save plugin configuration')
     }
     const candidate = resolveConfig({ ...current, ...patch })
-    let written
-    await editor.edit(entry, (existing) => {
-      written = { ...existing, ...patch }
-      return written
-    })
+    await editor.edit(entry, (existing) => ({ ...existing, ...patch }))
     current = candidate
     return current
   }
@@ -194,7 +192,8 @@ export function apply(ctx, raw) {
   // Verify the payload once at activation so a broken install is visible in
   // the host log before the first delegation fails.
   try {
-    resolveBundledCli()
+    const { path } = resolveBundledCli()
+    ctx.logger?.debug?.('subagent-codebuddy-code: cli payload at %s', path)
   } catch (error) {
     ctx.logger?.warn?.('subagent-codebuddy-code: %s', describeError(error))
   }
@@ -254,7 +253,11 @@ export function apply(ctx, raw) {
       }
       if (runConfig.model !== '') options.model = runConfig.model
       if (runConfig.effort !== '') options.effort = runConfig.effort
-      if (runConfig.contextWindow !== '') options.extraArgs = { autocompact: runConfig.contextWindow }
+      if (runConfig.contextWindow !== '') {
+        // The field pattern admits '400K'; normalise to the lowercase form
+        // the option list and the CLI's own output use.
+        options.extraArgs = { autocompact: runConfig.contextWindow.toLowerCase() }
+      }
       if (runConfig.modelEnv !== '') options.env = { ...options.env, CODEBUDDY_MODEL: runConfig.modelEnv }
 
       let diagnostic

@@ -239,8 +239,11 @@ export const FIELDS = {
 /** Fields the settings page is allowed to write. */
 export const EDITABLE_KEYS = Object.keys(FIELDS).filter(key => FIELDS[key].editable)
 
-/** Fields the settings page can read. */
-export const SETTINGS_KEYS = Object.keys(FIELDS).filter(key => FIELDS[key].editable)
+/**
+ * Fields the settings page can read. Identical to EDITABLE_KEYS today; the
+ * separate name keeps the read and write surfaces free to diverge.
+ */
+export const SETTINGS_KEYS = EDITABLE_KEYS
 
 /** Validate one candidate value against a field definition. */
 export function checkField(name, value) {

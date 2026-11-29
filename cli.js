@@ -14,9 +14,10 @@
 import { createRequire } from 'node:module'
 import { accessSync, constants, existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-/** Package that ships the CLI payload. */
-const SDK_PACKAGE = '@tencent-ai/agent-sdk'
+/** Package that ships the CLI payload; index.js imports this for query(). */
+export const SDK_PACKAGE = '@tencent-ai/agent-sdk'
 
 /** Payload location, relative to the SDK package root. */
 const PAYLOAD = join('cli', 'bin', 'codebuddy')
@@ -51,7 +52,7 @@ function candidateRoots() {
 
   // 3) Walk up from this module's own URL — covers a workspace layout where
   // the payload sits in a nested node_modules beside the bundle.
-  let cursor = dirname(new URL(import.meta.url).pathname)
+  let cursor = dirname(fileURLToPath(import.meta.url))
   for (let depth = 0; depth < 6 && cursor !== dirname(cursor); depth += 1) {
     roots.push(join(cursor, 'node_modules', '@tencent-ai', 'agent-sdk'))
     if (cursor.endsWith('node_modules')) {
@@ -76,7 +77,7 @@ export function resolveBundledCli() {
   if (roots.length === 0) {
     throw new Error(
       `${SDK_PACKAGE} is not installed under any node_modules reachable from `
-      + `${dirname(new URL(import.meta.url).pathname)}; reinstall the bundle`,
+      + `${dirname(fileURLToPath(import.meta.url))}; reinstall the bundle`,
     )
   }
 

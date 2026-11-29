@@ -41,6 +41,7 @@ window.__ModuleLoader__.load({
         modelLoading: 'Reading the model catalogue…',
         modelEmpty: 'No models found; type an id instead.',
         modelCustom: 'Type a model id manually',
+        modelBack: 'Back to list',
         modelDefault: 'CLI default model',
         reasoning: 'Thinking budget',
         reasoningHint: 'Passed as --effort.',
@@ -83,6 +84,7 @@ window.__ModuleLoader__.load({
         modelLoading: '正在读取模型目录…',
         modelEmpty: '未发现模型，可直接手填 id。',
         modelCustom: '手动输入模型 id',
+        modelBack: '返回列表',
         modelDefault: 'CLI 默认模型',
         reasoning: '思考等级',
         reasoningHint: 'Passed as --effort.',
@@ -312,8 +314,8 @@ window.__ModuleLoader__.load({
 
     function useCopy() {
       return useMemo(() => {
-        const lang = (typeof navigator !== 'undefined' && navigator.language || 'en').toLowerCase()
-        return lang.startsWith('zh') ? COPY.zh : COPY.en
+        const lang = ((typeof navigator !== 'undefined' && navigator.language) || 'en').toLowerCase()
+        return lang.startsWith('zh') ? { t: COPY.zh, zh: true } : { t: COPY.en, zh: false }
       }, [])
     }
 
@@ -360,11 +362,10 @@ window.__ModuleLoader__.load({
      * A model the catalogue does not know can still be typed, because the
      * catalogue only lists what this machine has configured.
      */
-    function ModelPicker({ t, zh, value, models, loading, onReload, onChange }) {
+    function ModelPicker({ t, value, models, loading, onReload, onChange }) {
       const [manual, setManual] = useState(false)
       const known = models.some(model => model.id === value)
       const editing = manual || (value !== '' && !known)
-      const selected = models.find(model => model.id === value)
 
       const describe = (model) => {
         const bits = []
@@ -386,7 +387,7 @@ window.__ModuleLoader__.load({
           h('button', {
             type: 'button', style: S.btnSmall,
             onClick: () => { setManual(false); if (!known) onChange('') },
-          }, t.modelRefresh),
+          }, t.modelBack),
         )
       }
 
@@ -405,11 +406,8 @@ window.__ModuleLoader__.load({
         ),
         h('button', { type: 'button', style: S.btnSmall, onClick: onReload, disabled: loading },
           loading ? '…' : t.modelRefresh),
-        selected === undefined ? null : null,
       )
     }
-
-
 
     /**
      * A dropdown holding the built-in tools by group. Every group has a
@@ -569,7 +567,7 @@ window.__ModuleLoader__.load({
     }
 
     function SettingsPage() {
-      const t = useCopy()
+      const { t, zh } = useCopy()
       const [state, setState] = useState(null)
       const [form, setForm] = useState(null)
       const [status, setStatus] = useState({ kind: 'idle' })
@@ -618,7 +616,6 @@ window.__ModuleLoader__.load({
           h('div', { style: S.subtitle }, status.kind === 'error' ? status.message : t.loading))
       }
 
-      const zh = t === COPY.zh
       const region = (state.regions ?? []).find(r => r.value === (form.env[REGION_KEY] ?? '')) ?? { required: [] }
       // Only the credentials this region can use; the rest would be noise or,
       // for the enterprise address, unusable.
@@ -664,7 +661,7 @@ window.__ModuleLoader__.load({
           h('div', { style: S.panel },
             h(Row, { label: t.model, hint: t.modelHint },
               h(ModelPicker, {
-                t, zh,
+                t,
                 value: form.model,
                 models: catalog.models,
                 loading: catalog.loading,

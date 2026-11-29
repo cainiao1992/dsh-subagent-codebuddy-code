@@ -100,7 +100,8 @@ export function settingsPatch(body, current) {
       }
       if (value === null || value === '') { delete env[key]; continue }
       if (isMasked(value) && SECRET_ENV_KEYS.has(key)) continue // unchanged
-      env[key] = checkField('env', { [key]: value })[key]
+      if (typeof value !== 'string') throw new Error(`environment variable ${key} must be a string`)
+      env[key] = value
     }
     patch.env = checkField('env', env)
   }
@@ -123,8 +124,7 @@ export async function readModelCatalog(signal, env) {
     pathToCodeBuddyCode: path,
     env: env ?? {},
   })
-  const timer = setTimeout(() => session.close?.().catch(() => {}), 25_000)
-  timer.unref?.()
+  // The route owns the timeout through its signal; the session only reacts to it.
   const onAbort = () => { session.close?.().catch(() => {}) }
   signal?.addEventListener('abort', onAbort, { once: true })
   try {
@@ -145,22 +145,20 @@ export async function readModelCatalog(signal, env) {
       })),
     }
   } finally {
-    clearTimeout(timer)
     signal?.removeEventListener('abort', onAbort)
     try { await session.close?.() } catch { /* already closed */ }
   }
 }
 
 /**
- * Register the settings routes on a webServer-bearing context.
+ * Register the settings routes on a webServer-bearing context. Cleanup rides
+ * on the surrounding effect scope (webServer loss or plugin unload).
  * @param {object} webCtx - Context whose `webServer` is available.
  * @param {object} parts - Provider hooks: current, persist, logger.
- * @returns {Function[]} Route disposers.
  */
 export function registerSettingsRoutes(webCtx, parts) {
-  const disposers = []
   const route = (path, handler) => {
-    disposers.push(webCtx.effect(() => webCtx.webServer.register({
+    webCtx.effect(() => webCtx.webServer.register({
       kind: 'exact',
       path: `${ROUTE_PREFIX}${path}`,
       // Admission is checked below; the default 'required' would need an
@@ -185,7 +183,7 @@ export function registerSettingsRoutes(webCtx, parts) {
           sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) })
         }
       },
-    })))
+    }))
   }
 
   route('/state', async (req, res) => {
@@ -233,6 +231,4 @@ export function registerSettingsRoutes(webCtx, parts) {
       clearTimeout(timer)
     }
   })
-
-  return disposers
 }
