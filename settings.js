@@ -211,7 +211,6 @@ export async function readAccount(env, signal) {
     }
     return {
       ok: true,
-      uid: typeof account.uid === 'string' ? account.uid : undefined,
       nickname: typeof account.userNickname === 'string' ? account.userNickname : undefined,
       userName: typeof account.userName === 'string' ? account.userName : undefined,
       type: typeof account.type === 'string' ? account.type : undefined,
