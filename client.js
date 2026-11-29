@@ -771,11 +771,9 @@ window.__ModuleLoader__.load({
             ? h('div', { style: { ...S.panel, marginTop: 8 } },
                 h(Row, { label: zh ? '积分余额' : 'Credit balance' },
                   h('div', { style: S.label },
-                    `${account.balance.remaining} / ${account.balance.total}`)),
-                h('div', { style: S.divider }),
-                h(Row, { label: zh ? '已用' : 'Used' },
-                  h('div', { style: S.label },
-                    `${account.balance.used} ${zh ? '积分' : 'credits'}`)),
+                    zh
+                      ? `${account.balance.remaining} / ${account.balance.total}（已用 ${account.balance.used}）`
+                      : `${account.balance.remaining} / ${account.balance.total} (used ${account.balance.used})`)),
               )
             : account?.balance && !account.balance.ok
               ? h('div', { style: { ...S.hint, marginTop: 6 } },
