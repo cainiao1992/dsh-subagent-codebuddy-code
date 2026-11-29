@@ -48,24 +48,39 @@ export const PERMISSION_MODES = [
  * @returns {{base: string[], cwd: string, env: object} | undefined} ACP launch parts.
  */
 async function sdkAcpParts() {
-  try {
-    const { createRequire } = await import('node:module')
-    const { dirname, join } = await import('node:path')
-    const { existsSync } = await import('node:fs')
-    const require = createRequire(import.meta.url)
-    let dir = dirname(require.resolve('@tencent-ai/agent-sdk'))
-    let cli
-    for (let depth = 0; depth < 6; depth += 1) {
-      const candidate = join(dir, 'cli', 'bin', 'codebuddy')
-      if (existsSync(candidate)) { cli = candidate; break }
-      dir = dirname(dir)
+  const { createRequire } = await import('node:module')
+  const { dirname, join } = await import('node:path')
+  const { existsSync } = await import('node:fs')
+
+  const packageRoot = (dir) => {
+    let cursor = dir
+    for (let depth = 0; depth < 8; depth += 1) {
+      const candidate = join(cursor, 'cli', 'bin', 'codebuddy')
+      if (existsSync(candidate)) return cursor
+      cursor = dirname(cursor)
     }
-    if (cli === undefined) return undefined
-    // `node` from PATH is enough here; ACP probing is best-effort and times out.
-    return { base: ['node', cli], cwd: process.cwd(), env: {} }
-  } catch {
     return undefined
   }
+
+  // 1) Normal Node resolution from this module.
+  try {
+    const root = packageRoot(dirname(createRequire(import.meta.url).resolve('@tencent-ai/agent-sdk')))
+    if (root !== undefined) return { base: ['node', join(root, 'cli/bin/codebuddy')], cwd: process.cwd(), env: {} }
+  } catch {
+    // Fall through to the layout-based probe below.
+  }
+
+  // 2) pnpm hoists the SDK as a sibling of this package under node_modules;
+  // the loader may not expose it to require.resolve from inside the Host.
+  let cursor = dirname(new URL(import.meta.url).pathname)
+  for (let depth = 0; depth < 6; depth += 1) {
+    const sibling = join(cursor, '@tencent-ai', 'agent-sdk')
+    if (existsSync(join(sibling, 'cli', 'bin', 'codebuddy'))) {
+      return { base: ['node', join(sibling, 'cli/bin/codebuddy')], cwd: process.cwd(), env: {} }
+    }
+    cursor = dirname(cursor)
+  }
+  return undefined
 }
 
 /**
