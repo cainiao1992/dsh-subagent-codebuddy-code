@@ -767,6 +767,20 @@ window.__ModuleLoader__.load({
                   h('div', { style: S.divider }),
                   h(Row, { label: zh ? '类型' : 'Type' }, h('div', { style: S.label }, account.type ?? '—')),
                 )),
+          account?.balance?.ok === true
+            ? h('div', { style: { ...S.panel, marginTop: 8 } },
+                h(Row, { label: zh ? '积分余额' : 'Credit balance' },
+                  h('div', { style: S.label },
+                    `${account.balance.remaining} / ${account.balance.total}`)),
+                h('div', { style: S.divider }),
+                h(Row, { label: zh ? '已用' : 'Used' },
+                  h('div', { style: S.label },
+                    `${account.balance.used} ${zh ? '积分' : 'credits'}`)),
+              )
+            : account?.balance && !account.balance.ok
+              ? h('div', { style: { ...S.hint, marginTop: 6 } },
+                  zh ? `余额暂不可用：${account.balance.error}` : `Balance unavailable: ${account.balance.error}`)
+              : null,
 
         h(Section, { title: t.modelTitle },
           h('div', { style: S.panel },

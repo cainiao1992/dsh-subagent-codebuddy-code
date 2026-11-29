@@ -38,6 +38,7 @@ import {
   maskSecret,
   checkField,
 } from './shared.js'
+import { readBalance } from './billing.js'
 import { describeBundledCli, resolveBundledCli } from './cli.js'
 
 /** Route prefix owned by this provider row. */
@@ -206,15 +207,23 @@ export async function readAccount(env, signal) {
     const transport = await session.transport()
     const response = await transport.sendControlRequest({ subtype: 'initialize' })
     const account = response.account ?? {}
-    if (account.uid === undefined && account.userNickname === undefined) {
+    const uid = typeof account.uid === 'string' ? account.uid : undefined
+    const token = typeof account.token === 'string' ? account.token : undefined
+    if ((uid === undefined || token === undefined) && account.userNickname === undefined) {
       return { ok: false, reason: 'not-signed-in', error: 'the CLI reports no signed-in account' }
     }
-    return {
+    const result = {
       ok: true,
       nickname: typeof account.userNickname === 'string' ? account.userNickname : undefined,
       userName: typeof account.userName === 'string' ? account.userName : undefined,
       type: typeof account.type === 'string' ? account.type : undefined,
     }
+    // The credits balance lives on the official billing endpoint, not in the
+    // SDK. The handshake token authorizes the read and stays inside the Host.
+    result.balance = uid !== undefined && token !== undefined
+      ? await readBalance({ token, uid }, signal)
+      : { ok: false, reason: 'unavailable', error: 'the handshake carried no billing credentials' }
+    return result
   } catch (error) {
     // Project the common cases into something the page can explain: quota
     // resets on its own, while 401 means the login itself is the problem.

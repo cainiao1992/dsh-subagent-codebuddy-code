@@ -337,3 +337,18 @@ test('permissionDecision follows the selected mode', async () => {
     assert.equal(permissionDecision(mode, 'Bash').allow, false, mode)
   }
 })
+
+test('summarizeRows aggregates credits rows and fails on anomalies', async () => {
+  const { summarizeRows } = await import('../billing.js')
+  const accounts = [
+    { CycleCapacitySizePrecise: 5000, CycleCapacityRemainPrecise: 1200 },
+    { CapacitySize: 3000, CapacityRemain: 3000 },
+  ]
+  assert.deepEqual(summarizeRows(accounts, 'accounts'), { total: 8000, remaining: 4200 })
+  const resources = [{ total: 100, remaining: 40 }]
+  assert.deepEqual(summarizeRows(resources, 'resources'), { total: 100, remaining: 40 })
+  assert.ok(summarizeRows([{ Unlimited: true }], 'accounts').error)
+  assert.ok(summarizeRows([{ total: 100 }], 'resources').error)
+  assert.ok(summarizeRows([{ total: 50, remaining: 80 }], 'resources').error)
+  assert.ok(summarizeRows([{ Unit: 'USD', total: 1, remaining: 1 }], 'accounts').error)
+})
