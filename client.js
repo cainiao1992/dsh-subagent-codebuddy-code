@@ -12,10 +12,11 @@
  *   5. pickers    — ModelPicker, ToolPicker (the two stateful dropdowns)
  *   6. page       — SettingsPage: section order, then the save footer
  *
- * Data the page renders (permission modes, regions, tool groups, model
- * catalogue) comes from the Host's /state and /models; this file only owns
- * wording. A new setting means: one row in shared.js FIELDS, one COPY pair
- * here, one Row in section 6.
+ * The Host computes; this file renders. /state ships the enums and the CLI
+ * payload check, /models ships each model's blurb, window label and its
+ * ceiling-filtered context-window choices — the page never re-derives them.
+ * A new setting means: one row in shared.js FIELDS, one COPY pair here, one
+ * Row in section 6.
  */
 window.__ModuleLoader__.load({
   id: '@cainiao1992/dsh-subagent-codebuddy-code',
@@ -34,6 +35,7 @@ window.__ModuleLoader__.load({
       en: {
         title: 'CodeBuddy Code',
         subtitle: 'Model, authentication, permissions and CLI environment for the CodeBuddy subagent.',
+        cliBroken: 'The CodeBuddy CLI payload is missing; reinstall the bundle before delegating.',
         modelTitle: 'Model',
         model: 'Default model',
         modelHint: 'Read from the CLI catalogue; reload to refresh.',
@@ -77,6 +79,7 @@ window.__ModuleLoader__.load({
       zh: {
         title: 'CodeBuddy Code',
         subtitle: '配置 CodeBuddy 子智能体的模型、登录认证、权限与 CLI 环境。',
+        cliBroken: '未找到 CodeBuddy CLI 载荷；重新安装本插件前委派任务会失败。',
         modelTitle: '模型',
         model: '默认模型',
         modelHint: '从 CLI 模型目录读取，可点「重新读取」刷新。',
@@ -168,28 +171,25 @@ window.__ModuleLoader__.load({
       },
     }
 
-    /** Per-variable metadata: label copy and whether the value is a secret. */
+    /** Per-variable metadata: label copy. Masking follows the Host's
+     *  secretEnvKeys from /state, so the page never re-declares secrets. */
     const AUTH_META = {
       CODEBUDDY_API_KEY: {
         zh: 'API 密钥', en: 'API key',
         zhHint: '个人开发者最常用的方式', enHint: 'The usual choice for individual developers',
-        secret: true,
       },
       CODEBUDDY_AUTH_TOKEN: {
         zh: '平台令牌', en: 'Platform token',
         zhHint: '优先级最高；已有 OAuth token 时填这里', enHint: 'Highest priority; use an existing OAuth token',
-        secret: true,
       },
       CODEBUDDY_BASE_URL: {
         zh: '企业服务地址', en: 'Service address',
         zhHint: '企业自定义地址，如 https://your-company.copilot.qq.com',
         enHint: 'Customer-supplied, e.g. https://your-company.copilot.qq.com',
-        secret: false,
       },
       CODEBUDDY_CUSTOM_HEADERS: {
         zh: '自定义请求头', en: 'Custom headers',
         zhHint: 'Name: Value，多个用换行分隔', enHint: 'Name: Value, newline-separated',
-        secret: false,
       },
     }
 
@@ -208,7 +208,11 @@ window.__ModuleLoader__.load({
       return { all: false, names: new Set(names) }
     }
 
-    /** Serialize a selection back into the CLI's comma-separated form. */
+    /**
+     * Serialize a selection back into the CLI's comma-separated form. The
+     * Host parses the same grammar in index.js toolList; the client loader
+     * cannot share modules across halves, so this stays a mirrored copy.
+     */
     function writeTools(all, names, allTools) {
       if (all) return TOOLS_ALL
       const ordered = allTools.filter(tool => names.has(tool))
@@ -367,17 +371,6 @@ window.__ModuleLoader__.load({
       const known = models.some(model => model.id === value)
       const editing = manual || (value !== '' && !known)
 
-      const describe = (model) => {
-        const bits = []
-        if (model.maxInputTokens) {
-          const tokens = model.maxInputTokens
-          bits.push(tokens >= 1_000_000 ? `${+(tokens / 1_000_000).toFixed(1)}M` : `${Math.round(tokens / 1000)}k`)
-        }
-        if (model.reasoning && model.efforts.length > 0) bits.push(model.efforts.join('/'))
-        if (model.credits) bits.push(model.credits)
-        return bits.join(' · ')
-      }
-
       if (editing) {
         return h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
           h('input', {
@@ -400,8 +393,8 @@ window.__ModuleLoader__.load({
           },
         },
           h('option', { value: '' }, loading ? t.modelLoading : models.length === 0 ? t.modelEmpty : t.modelDefault),
-          models.map(model => h('option', { key: `${model.id}-${model.maxInputTokens ?? ''}`, value: model.id },
-            describe(model) === '' ? model.name : `${model.name} — ${describe(model)}`)),
+          models.map(model => h('option', { key: `${model.id}-${model.maxWindow ?? ''}`, value: model.id },
+            model.describe ? `${model.name} — ${model.describe}` : model.name)),
           h('option', { value: '__manual__' }, t.modelCustom),
         ),
         h('button', { type: 'button', style: S.btnSmall, onClick: onReload, disabled: loading },
@@ -531,41 +524,6 @@ window.__ModuleLoader__.load({
 
     /* ---- 6. page -------------------------------------------------------- */
 
-    /** Window label for a token count, matching the option style. */
-    function windowChoicesLabel(tokens) {
-      return tokens >= 1_000_000
-        ? `${+(tokens / 1_000_000).toFixed(1)}m`
-        : `${Math.round(tokens / 1000)}k`
-    }
-
-    /**
-     * The clamp ladder filtered to what the selected model can accept, with
-     * the model's exact ceiling appended when it falls between two steps.
-     */
-    function windowChoicesFor(maxInputTokens) {
-      const steps = [
-        { value: '200k', tokens: 200_000 },
-        { value: '400k', tokens: 400_000 },
-        { value: '600k', tokens: 600_000 },
-        { value: '800k', tokens: 800_000 },
-        { value: '1m', tokens: 1_000_000 },
-      ]
-      const base = [
-        { value: '', zh: '跟随模型窗口', en: 'Model window' },
-        { value: 'auto', zh: 'auto（自动）', en: 'auto' },
-      ]
-      if (!Number.isFinite(maxInputTokens) || maxInputTokens <= 0) {
-        return [...base, ...steps.map(step => ({ value: step.value, zh: step.value, en: step.value }))]
-      }
-      const usable = steps
-        .filter(step => step.tokens <= maxInputTokens)
-        .map(step => ({ value: step.value, zh: step.value, en: step.value }))
-      const exact = steps.every(step => step.tokens !== maxInputTokens)
-        ? [{ value: windowChoicesLabel(maxInputTokens), zh: windowChoicesLabel(maxInputTokens), en: windowChoicesLabel(maxInputTokens) }]
-        : []
-      return [...base, ...usable, ...exact]
-    }
-
     function SettingsPage() {
       const { t, zh } = useCopy()
       const [state, setState] = useState(null)
@@ -617,6 +575,7 @@ window.__ModuleLoader__.load({
       }
 
       const region = (state.regions ?? []).find(r => r.value === (form.env[REGION_KEY] ?? '')) ?? { required: [] }
+      const secretEnvKeys = new Set(state.secretEnvKeys ?? [])
       // Only the credentials this region can use; the rest would be noise or,
       // for the enterprise address, unusable.
       const shownAuthKeys = AUTH_ORDER.filter(key =>
@@ -626,18 +585,19 @@ window.__ModuleLoader__.load({
       // choice is offered.
       const pickedModel = catalog.models.find(model => model.id === form.model)
       const availableEfforts = pickedModel?.efforts ?? []
+      const effortOptions = state.efforts ?? []
       const effortChoices = [
-        { value: '', zh: '跟随模型默认', en: 'Model default' },
-        ...(state.efforts ?? []).filter(item => availableEfforts.includes(item.value)),
+        ...effortOptions.filter(item => item.value === ''),
+        ...effortOptions.filter(item => availableEfforts.includes(item.value)),
       ]
       const reasoningHint = pickedModel === undefined ? t.reasoningHint
         : availableEfforts.length === 0 ? (zh ? '该模型不支持思考等级。' : 'This model takes no reasoning level.')
           : (zh ? `${pickedModel.name} 支持：${availableEfforts.join(' / ')}` : `${pickedModel.name} accepts ${availableEfforts.join(' / ')}`)
-      // The clamp ladder only offers what the selected model can actually
-      // accept, so a 960k model never shows 1m.
-      const windowChoices = windowChoicesFor(pickedModel?.maxInputTokens)
-      const windowHint = pickedModel?.maxInputTokens
-        ? (zh ? `${pickedModel.name} 最大输入 ${windowChoicesLabel(pickedModel.maxInputTokens)}` : `${pickedModel.name} accepts up to ${windowChoicesLabel(pickedModel.maxInputTokens)}`)
+      // The Host filters the clamp ladder to the selected model's ceiling, so
+      // a 960k model never shows 1m; without a picked model the full ladder.
+      const windowChoices = pickedModel?.windowChoices ?? (state.contextWindows ?? [])
+      const windowHint = pickedModel?.maxWindow
+        ? (zh ? `${pickedModel.name} 最大输入 ${pickedModel.maxWindow}` : `${pickedModel.name} accepts up to ${pickedModel.maxWindow}`)
         : t.contextHint
       const customKeys = Object.keys(form.env)
         .filter(k => k !== REGION_KEY && !AUTH_ORDER.includes(k)).sort()
@@ -656,6 +616,11 @@ window.__ModuleLoader__.load({
           h('div', { style: S.title }, t.title),
           h('div', { style: S.subtitle }, t.subtitle),
         ),
+
+        // A broken install otherwise surfaces only in the host log.
+        state.cli?.ok === false
+          ? h('div', { style: { ...S.error, whiteSpace: 'pre-wrap' } }, `${t.cliBroken}\n${state.cli.error}`)
+          : null,
 
         h(Section, { title: t.modelTitle },
           h('div', { style: S.panel },
@@ -712,7 +677,7 @@ window.__ModuleLoader__.load({
                 hint: AUTH_META[key][zh ? 'zhHint' : 'enHint'],
               }, h('input', {
                 style: S.input,
-                type: AUTH_META[key].secret ? 'password' : 'text',
+                type: secretEnvKeys.has(key) ? 'password' : 'text',
                 spellCheck: false, autoComplete: 'off', placeholder: '—',
                 value: form.env[key] ?? '',
                 onChange: e => setEnv(key, e.target.value),

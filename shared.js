@@ -43,23 +43,23 @@ export const EFFORT_OPTIONS = [
 
 /**
  * Auto-compact windows offered by the settings page, with labels. The CLI
- * clamps the value to 100k–1M, so the list stays inside that range.
+ * clamps the value to 100k–1M, so the list stays inside that range. Step
+ * entries carry their token counts so the ceiling filter (and the
+ * exact-ceiling rule in contextWindowChoices) works on numbers instead of
+ * re-parsing the '400k' strings.
  */
 export const CONTEXT_WINDOW_OPTIONS = [
-  { value: '', zh: '跟随模型窗口', en: 'Model window' },
-  { value: 'auto', zh: 'auto（自动）', en: 'auto' },
-  { value: '200k', zh: '200k', en: '200k' },
-  { value: '400k', zh: '400k', en: '400k' },
-  { value: '600k', zh: '600k', en: '600k' },
-  { value: '800k', zh: '800k', en: '800k' },
-  { value: '1m', zh: '1m（上限）', en: '1m (maximum)' },
+  { value: '', zh: '跟随模型窗口', en: 'Model window', tokens: null },
+  { value: 'auto', zh: 'auto（自动）', en: 'auto', tokens: null },
+  { value: '200k', zh: '200k', en: '200k', tokens: 200_000 },
+  { value: '400k', zh: '400k', en: '400k', tokens: 400_000 },
+  { value: '600k', zh: '600k', en: '600k', tokens: 600_000 },
+  { value: '800k', zh: '800k', en: '800k', tokens: 800_000 },
+  { value: '1m', zh: '1m（上限）', en: '1m (maximum)', tokens: 1_000_000 },
 ]
 
-/** Token counts for the fixed window steps above. */
-const WINDOW_STEPS = [200_000, 400_000, 600_000, 800_000, 1_000_000]
-
 /** Human label for a token count, matching CONTEXT_WINDOW_OPTIONS style. */
-function windowLabel(tokens) {
+export function windowLabel(tokens) {
   return tokens >= 1_000_000
     ? `${+(tokens / 1_000_000).toFixed(1)}m`
     : `${Math.round(tokens / 1000)}k`
@@ -74,28 +74,35 @@ function windowLabel(tokens) {
  * ceiling falls between two steps, the exact ceiling is appended so the
  * model's real maximum stays selectable.
  * @param {number|undefined} maxInputTokens - The selected model's ceiling.
- * @returns {Array<{value: string, zh: string, en: string}>} Filtered choices.
+ * @returns {Array<{value: string, zh: string, en: string, tokens: number|null}>} Filtered choices.
  */
 export function contextWindowChoices(maxInputTokens) {
-  const base = [
-    { value: '', zh: '跟随模型窗口', en: 'Model window' },
-    { value: 'auto', zh: 'auto（自动）', en: 'auto' },
-  ]
-  const fixed = CONTEXT_WINDOW_OPTIONS.filter(option => option.value !== '' && option.value !== 'auto')
+  const base = CONTEXT_WINDOW_OPTIONS.filter(option => option.tokens === null)
+  const fixed = CONTEXT_WINDOW_OPTIONS.filter(option => option.tokens !== null)
   if (!Number.isFinite(maxInputTokens) || maxInputTokens <= 0) {
     return [...base, ...fixed]
   }
-  const usable = fixed.filter(option => {
-    const tokens = option.value.endsWith('m')
-      ? Number.parseFloat(option.value) * 1_000_000
-      : Number.parseFloat(option.value) * 1000
-    return tokens <= maxInputTokens
-  })
-  const exact = WINDOW_STEPS.every(step => step !== maxInputTokens)
+  const usable = fixed.filter(option => option.tokens <= maxInputTokens)
+  const exact = fixed.every(option => option.tokens !== maxInputTokens)
     && maxInputTokens >= 100_000
-    ? [{ value: windowLabel(maxInputTokens), zh: windowLabel(maxInputTokens), en: windowLabel(maxInputTokens) }]
+    ? [{ value: windowLabel(maxInputTokens), zh: windowLabel(maxInputTokens), en: windowLabel(maxInputTokens), tokens: maxInputTokens }]
     : []
   return [...base, ...usable, ...exact]
+}
+
+/**
+ * One-line catalogue blurb for a model — window label, effort levels and
+ * credit multiplier, joined the way the settings dropdown shows them. The
+ * page cannot import this module, so the Host precomputes it into /models.
+ * @param {{maxInputTokens?: number, efforts?: string[], credits?: string}} model
+ * @returns {string} '' when the model carries none of the three.
+ */
+export function describeModel(model) {
+  const bits = []
+  if (model.maxInputTokens) bits.push(windowLabel(model.maxInputTokens))
+  if (model.efforts?.length) bits.push(model.efforts.join('/'))
+  if (model.credits) bits.push(model.credits)
+  return bits.join(' · ')
 }
 
 /**

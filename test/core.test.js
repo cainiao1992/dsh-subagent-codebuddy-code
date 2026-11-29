@@ -182,6 +182,8 @@ test('shared enums are consistent', () => {
   assert.ok(PERMISSION_MODES.includes(FIELDS.permissionMode.default))
   assert.ok(FIELDS.effort.enum.includes('') && EFFORTS.every(e => FIELDS.effort.enum.includes(e)))
   assert.ok(CONTEXT_WINDOW_OPTIONS.some(o => o.value === ''))
+  assert.ok(CONTEXT_WINDOW_OPTIONS.every(o => o.tokens === null
+    || (Number.isInteger(o.tokens) && o.tokens > 0)))
   assert.ok(REGIONS.every(region => region.required.every(key => key.startsWith('CODEBUDDY'))))
   assert.ok(ALL_TOOLS.length > 20)
   assert.ok(new Set(ALL_TOOLS).size === ALL_TOOLS.length, 'no duplicate tools')
@@ -244,6 +246,14 @@ test('client bundle loads and exposes the loader contract', async () => {
   const plugin = definition.factory(() => ({}))
   assert.deepEqual(plugin.inject, ['slots'])
   assert.equal(typeof plugin.apply, 'function')
+})
+
+test('describeModel summarises window, efforts and credits', async () => {
+  const { describeModel } = await import('../shared.js')
+  assert.equal(describeModel({}), '')
+  assert.equal(describeModel({ maxInputTokens: 960_000 }), '960k')
+  assert.equal(describeModel({ maxInputTokens: 1_000_000, efforts: ['low', 'high'] }), '1m · low/high')
+  assert.equal(describeModel({ efforts: ['medium'], credits: '1x' }), 'medium · 1x')
 })
 
 test('contextWindowChoices filters by model ceiling', async () => {

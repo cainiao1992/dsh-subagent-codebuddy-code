@@ -16,17 +16,17 @@
 import {
   ALL_TOOLS,
   ALLOWED_ENV_KEYS,
-  AUTH_ENV_KEYS,
   CONTEXT_WINDOW_OPTIONS,
   contextWindowChoices,
+  describeModel,
   EFFORT_OPTIONS,
   EDITABLE_KEYS,
-  MODEL_ENV_KEYS,
   PERMISSION_MODES,
   REGIONS,
   SETTINGS_KEYS,
   SECRET_ENV_KEYS,
   TOOL_GROUPS,
+  windowLabel,
   isMasked,
   maskSecret,
   checkField,
@@ -130,19 +130,23 @@ export async function readModelCatalog(signal, env) {
   try {
     const raw = await session.getAvailableModelsRaw()
     return {
-      models: raw.map(model => ({
-        id: String(model.id),
-        name: typeof model.name === 'string' && model.name !== '' ? model.name : String(model.id),
-        descriptionEn: typeof model.descriptionEn === 'string' ? model.descriptionEn : undefined,
-        descriptionZh: typeof model.descriptionZh === 'string' ? model.descriptionZh : undefined,
-        credits: typeof model.credits === 'string' ? model.credits : undefined,
-        maxInputTokens: Number.isFinite(model.maxInputTokens) ? model.maxInputTokens : undefined,
-        reasoning: model.supportsReasoning === true,
-        efforts: Array.isArray(model.reasoning?.supportedEfforts)
+      // The page cannot import shared.js, so each model ships render-ready:
+      // the blurb line, its window label and the clamp ladder filtered to
+      // the model's own ceiling. Fields the page never reads stay unshipped.
+      models: raw.map(model => {
+        const maxInputTokens = Number.isFinite(model.maxInputTokens) ? model.maxInputTokens : undefined
+        const efforts = Array.isArray(model.reasoning?.supportedEfforts)
           ? model.reasoning.supportedEfforts.map(String)
-          : [],
-        custom: String(model.id).startsWith('custom-local:'),
-      })),
+          : []
+        return {
+          id: String(model.id),
+          name: typeof model.name === 'string' && model.name !== '' ? model.name : String(model.id),
+          efforts,
+          describe: describeModel({ maxInputTokens, efforts, credits: typeof model.credits === 'string' ? model.credits : undefined }),
+          maxWindow: maxInputTokens ? windowLabel(maxInputTokens) : undefined,
+          windowChoices: contextWindowChoices(maxInputTokens),
+        }
+      }),
     }
   } finally {
     signal?.removeEventListener('abort', onAbort)
@@ -194,14 +198,14 @@ export function registerSettingsRoutes(webCtx, parts) {
     sendJson(res, 200, {
       settings: settingsOf(parts.current()),
       cli: describeBundledCli(),
-      authEnvKeys: AUTH_ENV_KEYS,
-      modelEnvKeys: MODEL_ENV_KEYS,
       permissionModes: PERMISSION_MODES,
       regions: REGIONS,
       toolGroups: TOOL_GROUPS,
       efforts: EFFORT_OPTIONS,
-      contextWindows: CONTEXT_WINDOW_OPTIONS, // full ladder, unfiltered
+      // Full ladder, unfiltered; /models carries per-model filtered choices.
+      contextWindows: CONTEXT_WINDOW_OPTIONS,
       allTools: ALL_TOOLS,
+      secretEnvKeys: [...SECRET_ENV_KEYS],
     })
   })
 
@@ -226,7 +230,7 @@ export function registerSettingsRoutes(webCtx, parts) {
     const timer = setTimeout(() => controller.abort(new Error('timed out')), 30_000)
     try {
       const catalog = await readModelCatalog(controller.signal, parts.current().env)
-      sendJson(res, 200, { ...catalog, currentModel: parts.current().model })
+      sendJson(res, 200, catalog)
     } finally {
       clearTimeout(timer)
     }
