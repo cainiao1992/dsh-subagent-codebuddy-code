@@ -245,36 +245,45 @@ export function settingsPatch(body, current) {
  * @param {AbortSignal} signal - Probe cancellation.
  * @returns {Promise<object>} Probe result for the page.
  */
-export async function probeEnvironment(ctx, config, signal) {
-  const resolve = async (command) => {
+export async function probeEnvironment(ctx, config, signal, bundledCli) {
+  const probe = async (command, label) => {
     const started = Date.now()
     try {
       const executable = await ctx.subprocess.resolveExecutable(command, config.env, signal)
-      return { command, found: true, path: executable, elapsedMs: Date.now() - started }
+      return { command: label, found: true, path: executable, elapsedMs: Date.now() - started }
     } catch (error) {
       return {
-        command, found: false, elapsedMs: Date.now() - started,
+        command: label, found: false, elapsedMs: Date.now() - started,
         reason: error instanceof Error ? error.message : String(error),
       }
     }
   }
-  const [cli, npx] = await Promise.all([
-    resolve(config.bin),
-    config.bin === 'npx' ? Promise.resolve(undefined) : resolve('npx'),
-  ])
-  const via = cli.found ? 'path' : npx?.found === true ? 'npx' : undefined
+
+  const cli = await probe(config.bin, config.bin)
+
+  let bundled = null
+  let node = null
+  if (!cli.found && bundledCli !== undefined) {
+    node = await probe('node', 'node')
+    bundled = {
+      command: '@tencent-ai/agent-sdk', found: true, path: bundledCli, elapsedMs: 0,
+    }
+  } else if (!cli.found) {
+    bundled = { command: '@tencent-ai/agent-sdk', found: false, elapsedMs: 0, reason: 'the package is not installed' }
+  }
+
+  const bundledReady = bundled?.found === true && node?.found === true
   return {
     platform: process.platform,
     nodeVersion: process.version,
     cli,
-    npx: npx ?? null,
-    via: via ?? null,
-    ready: via !== undefined,
-    effectiveArgv: via === undefined ? null : [
-      via === 'path' ? cli.path : npx.path,
-      ...(via === 'npx' ? ['-y', '@tencent-ai/codebuddy-code'] : []),
-      '--print', '--output-format', 'json',
-    ],
+    node,
+    bundled,
+    via: cli.found ? 'path' : bundledReady ? 'bundled' : null,
+    ready: cli.found || bundledReady,
+    effectiveArgv: cli.found
+      ? [cli.path, '--print', '--output-format', 'json']
+      : bundledReady ? [node.path, bundled.path, '--print', '--output-format', 'json'] : null,
   }
 }
 

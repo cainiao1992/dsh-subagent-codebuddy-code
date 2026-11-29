@@ -31,10 +31,13 @@ process range is terminated on every path once the run settles.
 
 ## Requirements
 
-- CodeBuddy Code CLI on `PATH` (`codebuddy`, or `cbc`), logged in natively.
-- If no `codebuddy` is on `PATH`, the plugin falls back to
-  `npx -y @tencent-ai/codebuddy-code`, which needs a working Node.js/npm
-  install. With neither available, a delegation fails at startup with a
+- A CodeBuddy Code CLI: either a `codebuddy` you already have, or the copy that
+  ships inside `@tencent-ai/agent-sdk`, which this bundle depends on. Nothing
+  extra needs installing — the bundled copy runs on the harness's own Node and
+  reuses the ordinary `~/.codebuddy` login.
+- Log in once (interactively or with an environment variable) before the first
+  delegation; the child reuses whatever credentials the CLI already has.
+- If neither CLI can be started, a delegation fails at startup with a
   configuration diagnostic instead of silently trying some other product.
 
 ## Settings page

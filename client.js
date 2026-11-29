@@ -14,14 +14,14 @@ window.__ModuleLoader__.load({
         title: 'CodeBuddy Code',
         subtitle: 'Model, authentication, permissions and CLI environment for the CodeBuddy subagent.',
         checkTitle: 'Environment check',
-        checkBody: 'Resolves the CLI exactly as a delegation would: codebuddy on PATH first, then npx.',
+        checkBody: 'Resolves the CLI exactly as a delegation would: a codebuddy you already have, otherwise the one bundled with the Agent SDK.',
         checkRun: 'Check',
         checkRunning: 'Checking…',
         ready: 'Ready',
         notReady: 'Not ready',
         viaPath: 'codebuddy on PATH',
-        viaNpx: 'npx -y @tencent-ai/codebuddy-code',
-        unavailable: 'Neither codebuddy nor npx was found',
+        viaBundled: 'The CLI bundled with the Agent SDK',
+        unavailable: 'No usable CodeBuddy CLI was found',
         modelTitle: 'Model',
         bin: 'Executable',
         binHint: 'A command on PATH or an absolute path.',
@@ -67,14 +67,14 @@ window.__ModuleLoader__.load({
         title: 'CodeBuddy Code',
         subtitle: '配置 CodeBuddy 子智能体的模型、登录认证、权限与 CLI 环境。',
         checkTitle: '环境检查',
-        checkBody: '按真实委派的方式解析 CLI：优先 PATH 中的 codebuddy，其次 npx。',
+        checkBody: '按真实委派的方式解析 CLI：优先你已安装的 codebuddy，否则使用 Agent SDK 自带的 CLI。',
         checkRun: '开始检查',
         checkRunning: '检查中…',
         ready: '可用',
         notReady: '不可用',
         viaPath: '使用 PATH 中的 codebuddy',
-        viaNpx: '使用 npx -y @tencent-ai/codebuddy-code',
-        unavailable: 'codebuddy 与 npx 均未找到',
+        viaBundled: '使用 Agent SDK 自带的 CLI',
+        unavailable: '未找到可用的 CodeBuddy CLI',
         modelTitle: '模型',
         bin: '可执行文件',
         binHint: 'PATH 中的命令名，或绝对路径。',
@@ -719,7 +719,7 @@ window.__ModuleLoader__.load({
       const probeOk = probe?.ready === true
       const viaText = probe === null ? null
         : probe.via === 'path' ? t.viaPath
-          : probe.via === 'npx' ? t.viaNpx : t.unavailable
+          : probe.via === 'bundled' ? t.viaBundled : t.unavailable
 
       const addKey = () => {
         const key = newKey.trim()

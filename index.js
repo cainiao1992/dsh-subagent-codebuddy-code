@@ -8,6 +8,9 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
+import { existsSync } from 'node:fs'
 import { accessSync, constants, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { probeEnvironment, readAcpModelCatalog, registerSettingsRoutes } from './settings.js'
@@ -17,8 +20,12 @@ export const inject = ['subagents', 'subprocess']
 
 const DEFAULT_PROVIDER_NAME = 'codebuddy-code'
 const DEFAULT_BIN = 'codebuddy'
-const NPX_BIN = 'npx'
-const NPX_PACKAGE = '@tencent-ai/codebuddy-code'
+// Node interpreter used to run the SDK's bundled CLI script. Derived from the
+// running harness rather than assumed to be on PATH.
+const NODE_BIN = 'node'
+// The Agent SDK ships a complete CLI so a user who has never installed
+// CodeBuddy can delegate without a separate setup step.
+const SDK_PACKAGE = '@tencent-ai/agent-sdk'
 const DEFAULT_MODEL = ''
 // `acceptEdits` lets the child read and change files without a prompt, which
 // is what a delegated coding task usually needs. It still refuses commands and
@@ -253,8 +260,32 @@ function parseStdout(stdout) {
 }
 
 /**
- * Resolve how the CodeBuddy CLI is launched: a `codebuddy` on PATH, else the
- * npm-published package through `npx -y`. A machine with neither is a hard
+ * Locate the CLI bundled inside `@tencent-ai/agent-sdk`.
+ *
+ * The package does not export `package.json`, so resolve its entry module and
+ * walk up to the package root, where `cli/bin/codebuddy` sits. Returns
+ * undefined when the SDK is absent or its payload is missing — a caller then
+ * reports the ordinary "no CLI" failure instead of a stack trace.
+ * @returns {string | undefined} Absolute path to the bundled CLI.
+ */
+function bundledCliPath() {
+  try {
+    const require = createRequire(import.meta.url)
+    let dir = dirname(require.resolve(SDK_PACKAGE))
+    for (let depth = 0; depth < 6; depth += 1) {
+      const candidate = join(dir, 'cli', 'bin', 'codebuddy')
+      if (existsSync(candidate)) return candidate
+      dir = dirname(dir)
+    }
+  } catch {
+    // The SDK is not installed; the other routes still apply.
+  }
+  return undefined
+}
+
+/**
+ * Resolve how the CodeBuddy CLI is launched: a `codebuddy` the user already has,
+ * otherwise the CLI bundled with the Agent SDK. Neither being available is a
  * configuration failure, not a fallback to some other product.
  * @param ctx - Cordis context carrying the subprocess seam.
  * @param config - Resolved provider config.
@@ -263,23 +294,59 @@ function parseStdout(stdout) {
  */
 async function resolveLaunch(ctx, config, signal) {
   const failures = []
-  for (const candidate of [config.bin, NPX_BIN]) {
+
+  // 1) A CodeBuddy the user already installed.
+  try {
+    const executable = await ctx.subprocess.resolveExecutable(config.bin, config.env, signal)
+    return { executable, base: [executable], via: 'path' }
+  } catch (error) {
+    failures.push({ candidate: config.bin, error })
+  }
+
+  // 2) The CLI shipped inside the Agent SDK, which is a hard dependency of this
+  // bundle: the payload is already on disk, so a first delegation needs no
+  // download. It is a Node script rather than a native binary, so it runs as
+  // `node <script>`.
+  const bundled = bundledCliPath()
+  if (bundled === undefined) {
+    failures.push({ candidate: SDK_PACKAGE, error: new Error('the package is not installed') })
+  } else {
     try {
-      const executable = await ctx.subprocess.resolveExecutable(candidate, config.env, signal)
-      return candidate === config.bin
-        ? { executable, base: [executable], via: 'path' }
-        : { executable, base: [executable, '-y', NPX_PACKAGE], via: 'npx' }
+      const node = await resolveNodeInterpreter(ctx, config, signal)
+      return { executable: bundled, base: [node, bundled], via: 'bundled' }
     } catch (error) {
-      failures.push({ candidate, error })
+      failures.push({ candidate: `${SDK_PACKAGE} (node)`, error })
     }
   }
+
   throw new CodeBuddyFailure('query-start', 'unknown', {}, new AggregateError(
     failures.map(({ candidate, error }) => new Error(
-      `"${candidate}" was not found: ${error instanceof Error ? error.message : String(error)}`,
+      `"${candidate}" could not be started: ${error instanceof Error ? error.message : String(error)}`,
     )),
-    `CodeBuddy Code CLI is unavailable: neither "${config.bin}" nor "${NPX_BIN}" could be resolved; `
-      + 'install Node.js (npm/npx) or put the CodeBuddy CLI on PATH',
+    `CodeBuddy Code CLI is unavailable: "${config.bin}" is not usable and the bundled ${SDK_PACKAGE} `
+      + 'payload could not be started',
   ))
+}
+
+/**
+ * Find the Node binary that runs the bundled CLI script.
+ *
+ * The harness itself runs on Node, so its own executable is the reliable
+ * answer; a build that cannot report one falls back to the PATH lookup.
+ * @param {object} ctx - Cordis context with the subprocess seam.
+ * @param {object} config - Resolved provider config.
+ * @param {AbortSignal} signal - Cancellation for the lookup.
+ * @returns {Promise<string>} Absolute Node executable path.
+ */
+async function resolveNodeInterpreter(ctx, config, signal) {
+  // ELECTRON_RUN_AS_NODE makes the Desktop executable behave as Node, but the
+  // bundled CLI is a plain script, so prefer a real `node` when one exists.
+  try {
+    return await ctx.subprocess.resolveExecutable(NODE_BIN, config.env, signal)
+  } catch {
+    if (typeof process.execPath === 'string' && process.execPath !== '') return process.execPath
+    throw new Error('no Node.js interpreter was found to run the bundled CLI')
+  }
 }
 
 /**
@@ -355,7 +422,7 @@ export function apply(ctx, raw) {
   ctx.inject(['webServer'], webCtx => registerSettingsRoutes(webCtx, {
     current: currentConfig,
     persist,
-    probe: signal => probeEnvironment(ctx, current, signal),
+    probe: signal => probeEnvironment(ctx, current, signal, bundledCliPath()),
     models: async (configForCatalog) => {
       // Reuse the same resolution a delegation would use, so the page reports
       // the catalogue of the CLI that will actually run the task.
