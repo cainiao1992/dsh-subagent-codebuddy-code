@@ -20,11 +20,10 @@ const DEFAULT_BIN = 'codebuddy'
 const NPX_BIN = 'npx'
 const NPX_PACKAGE = '@tencent-ai/codebuddy-code'
 const DEFAULT_MODEL = ''
-// `default` asks before acting, which an unattended child can never answer:
-// file writes and commands are refused rather than silently run. That is the
-// safer starting point; a deployment that wants the child to act on its own
-// switches to `dontAsk` (or `acceptEdits`) on the settings page.
-const DEFAULT_PERMISSION_MODE = 'default'
+// `acceptEdits` lets the child read and change files without a prompt, which
+// is what a delegated coding task usually needs. It still refuses commands and
+// anything else that would require approval, so shell access stays opt-in.
+const DEFAULT_PERMISSION_MODE = 'acceptEdits'
 // `default` is the CLI's own "enable every built-in tool" value. A parent
 // that delegates a task generally expects the child to be able to act, so the
 // provider starts permissive and lets the settings page narrow it.

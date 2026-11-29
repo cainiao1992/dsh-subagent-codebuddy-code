@@ -149,10 +149,10 @@ window.__ModuleLoader__.load({
         enHint: 'Pair with a permissions.allow list; everything else is refused.',
       },
       acceptEdits: {
-        zh: 'acceptEdits — 自动接受文件修改',
-        en: 'acceptEdits — accept file edits',
-        zhHint: '可读写文件；需要确认的操作仍被拒绝。',
-        enHint: 'Reads and writes files; anything still needing approval is refused.',
+        zh: 'acceptEdits — 自动接受文件修改（默认）',
+        en: 'acceptEdits — accept file edits (default)',
+        zhHint: '可读写文件；执行命令仍需授权，会被拒绝。',
+        enHint: 'Reads and writes files; running commands still needs approval and is refused.',
       },
       auto: {
         zh: 'auto — 由分类器逐个判定',

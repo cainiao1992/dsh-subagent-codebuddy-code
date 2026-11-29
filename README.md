@@ -13,8 +13,10 @@ The bundle registers two Host rows:
 
 A delegation starts a fresh `codebuddy --print --output-format json` process in
 the parent session's workspace. The task is sent over stdin; CodeBuddy's built-in
-tools are disabled by default (`--tools ""`) and its
-native permission mode is `dontAsk`. The child uses the CLI's native login and
+tools are enabled by default (`--tools default`) and its native permission
+mode is `acceptEdits`: the child may read and change files, while running
+commands still needs approval and is therefore refused in an unattended run.
+The child uses the CLI's native login and
 settings; no credentials are read or forwarded by this plugin. The session is
 not persisted, and only the final answer text is returned to the parent Session.
 Reasoning, tool traffic, stderr, usage, and workspace diffs stay out of the
@@ -69,7 +71,7 @@ Override the provider row in your own profile patch (do not edit this bundle's
         bin: codebuddy
         providerName: codebuddy-code
         model: ''            # empty = CLI default
-        permissionMode: dontAsk
+        permissionMode: acceptEdits
         tools: ''            # empty = disable all native tools
         env: {}              # explicit environment overlay
         timeoutMs: 600000
@@ -81,8 +83,8 @@ Override the provider row in your own profile patch (do not edit this bundle's
 | `providerName` | `codebuddy-code` | Registry name on `ctx.subagents` |
 | `bin` | `codebuddy` | Executable or absolute path to the CLI |
 | `model` | CLI default | Optional model id passed as `--model` |
-| `permissionMode` | `dontAsk` | `default`, `acceptEdits`, `auto`, `dontAsk`, `plan`, `bypassPermissions` |
-| `tools` | `''` | `--tools` whitelist; `''` disables all native tools |
+| `permissionMode` | `acceptEdits` | `acceptEdits`, `auto`, `dontAsk`, `plan`, `default`, `bypassPermissions` |
+| `tools` | `default` | `--tools` whitelist; `default` enables all, `''` disables all |
 | `extraArgs` | `[]` | Extra CLI arguments appended verbatim |
 | `env` | `{}` | Explicit environment overlay after subprocess credential scrubbing |
 | `timeoutMs` | `600000` | Total budget; exceeding it aborts the run and terminates the CLI |
@@ -90,8 +92,9 @@ Override the provider row in your own profile patch (do not edit this bundle's
 | `maxStdoutBytes` | `8388608` | Bounded stdout buffer |
 | `maxStderrBytes` | `16384` | Bounded stderr buffer |
 
-Enabling native CodeBuddy tools (`tools: "default"` or a comma-separated list)
-lets the child read, write, and run commands outside the DSH sandbox and without
-per-item approval. Only enable it for trusted tasks. Do not set
-`CODEBUDDY_IS_SANDBOX=1`; it skips high-risk confirmations and is intended only
-for isolated sandboxes.
+The child can use its native tools outside the DSH file sandbox and without
+per-item approval. What it may actually do is bounded by `permissionMode`:
+`acceptEdits` (the default) allows file changes but refuses commands,
+`bypassPermissions` allows both. Use permissive combinations only for trusted
+tasks. Do not set `CODEBUDDY_IS_SANDBOX=1`; it skips high-risk confirmations and
+is intended only for isolated sandboxes.
