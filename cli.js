@@ -34,17 +34,24 @@ let cached
 export function resolveBundledCli() {
   if (cached !== undefined) return cached
   const require = createRequire(import.meta.url)
-  let sdkRoot
+  const { existsSync } = require('node:fs')
+  let from
   try {
     // Some DSH hosts reject a package.json subpath export; the entry module is
     // always exported, so walking up from it is the stable route.
-    sdkRoot = dirname(require.resolve(SDK_PACKAGE))
-    while (sdkRoot !== dirname(sdkRoot)) {
-      if (require('node:fs').existsSync(join(sdkRoot, PAYLOAD))) break
-      sdkRoot = dirname(sdkRoot)
-    }
+    from = dirname(require.resolve(SDK_PACKAGE))
   } catch (error) {
     throw new Error(`cannot locate ${SDK_PACKAGE}: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  // Walk up to the package root that actually carries the payload. Node's
+  // resolution already starts inside node_modules, so the first hit is the
+  // copy that `query()` itself would load.
+  let sdkRoot = dirname(from)
+  while (sdkRoot !== dirname(sdkRoot) && !existsSync(join(sdkRoot, PAYLOAD))) {
+    sdkRoot = dirname(sdkRoot)
+  }
+  if (!existsSync(join(sdkRoot, PAYLOAD))) {
+    throw new Error(`no ${PAYLOAD} found under ${from} or any of its parents`)
   }
   const path = join(sdkRoot, PAYLOAD)
   try {
