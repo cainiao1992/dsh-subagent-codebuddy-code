@@ -1,11 +1,9 @@
 /**
  * Host-side settings surface for the CodeBuddy Code subagent provider.
  *
- * The Client page reads and writes through two JSON routes registered on the
+ * The Client page reads and writes through JSON routes registered on the
  * harness `webServer`. Every write goes through the config editor, so the value
- * lands in the user's profile patch row rather than in a private file. The
- * environment probe is read-only: it resolves the CLI exactly as a delegation
- * would, so the page reports what a real run would do.
+ * lands in the user's profile patch row rather than in a private file.
  *
  * @module @cainiao1992/dsh-subagent-codebuddy-code/settings
  */
@@ -67,7 +65,7 @@ async function sdkAcpParts() {
     const root = packageRoot(dirname(createRequire(import.meta.url).resolve('@tencent-ai/agent-sdk')))
     if (root !== undefined) return { base: ['node', join(root, 'cli/bin/codebuddy')], cwd: process.cwd(), env: {} }
   } catch {
-    // Fall through to the layout-based probe below.
+    // Fall through to the layout-based lookup below.
   }
 
   // 2) pnpm hoists the SDK as a sibling of this package under node_modules;
@@ -228,7 +226,6 @@ function isLoopback(req) {
 function settingsOf(config) {
   return {
     providerName: config.providerName,
-    bin: config.bin,
     model: config.model,
     permissionMode: config.permissionMode,
     tools: config.tools,
@@ -250,13 +247,10 @@ export function settingsPatch(body, current) {
     throw new Error('settings payload must be an object')
   }
   const patch = {}
-  for (const key of ['bin', 'model', 'permissionMode', 'tools', 'effort', 'contextWindow']) {
+  for (const key of ['model', 'permissionMode', 'tools', 'effort', 'contextWindow']) {
     if (body[key] === undefined) continue
     if (typeof body[key] !== 'string') throw new Error(`${key} must be a string`)
     patch[key] = body[key]
-  }
-  if (patch.bin !== undefined && patch.bin.length === 0) {
-    throw new Error('bin must not be empty')
   }
   if (patch.permissionMode !== undefined && !PERMISSION_MODES.includes(patch.permissionMode)) {
     throw new Error(`unsupported permissionMode: ${patch.permissionMode}`)
@@ -292,55 +286,12 @@ export function settingsPatch(body, current) {
  * @param {AbortSignal} signal - Probe cancellation.
  * @returns {Promise<object>} Probe result for the page.
  */
-export async function probeEnvironment(ctx, config, signal, bundledCli) {
-  const probe = async (command, label) => {
-    const started = Date.now()
-    try {
-      const executable = await ctx.subprocess.resolveExecutable(command, config.env, signal)
-      return { command: label, found: true, path: executable, elapsedMs: Date.now() - started }
-    } catch (error) {
-      return {
-        command: label, found: false, elapsedMs: Date.now() - started,
-        reason: error instanceof Error ? error.message : String(error),
-      }
-    }
-  }
-
-  const cli = await probe(config.bin, config.bin)
-
-  let bundled = null
-  let node = null
-  if (!cli.found && bundledCli !== undefined) {
-    node = await probe('node', 'node')
-    bundled = {
-      command: '@tencent-ai/agent-sdk', found: true, path: bundledCli, elapsedMs: 0,
-    }
-  } else if (!cli.found) {
-    bundled = { command: '@tencent-ai/agent-sdk', found: false, elapsedMs: 0, reason: 'the package is not installed' }
-  }
-
-  const bundledReady = bundled?.found === true && node?.found === true
-  return {
-    platform: process.platform,
-    nodeVersion: process.version,
-    cli,
-    node,
-    bundled,
-    via: cli.found ? 'path' : bundledReady ? 'bundled' : null,
-    ready: cli.found || bundledReady,
-    effectiveArgv: cli.found
-      ? [cli.path, '--print', '--output-format', 'json']
-      : bundledReady ? [node.path, bundled.path, '--print', '--output-format', 'json'] : null,
-  }
-}
-
 /**
  * Register the settings routes on a webServer-bearing context.
  * @param {object} webCtx - Context whose `webServer` is available.
  * @param {object} parts - Provider hooks the routes read and write through.
  * @param {object} parts.current - Reads the live resolved config.
  * @param {Function} parts.persist - Writes a patch and resolves the new config.
- * @param {object} parts.probe - Runs the environment probe.
  * @param {Function} parts.logger - Host logger, for route diagnostics.
  * @returns {Function[]} Route disposers.
  */
@@ -402,20 +353,6 @@ export function registerSettingsRoutes(webCtx, parts) {
     const current = parts.current()
     const catalog = await parts.models(current)
     sendJson(res, 200, { ...catalog, currentModel: current.model })
-  })
-
-  route('/probe', async (req, res) => {
-    if (req.method !== 'POST') {
-      sendJson(res, 405, { error: 'method not allowed' })
-      return
-    }
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(new Error('probe timed out')), 15_000)
-    try {
-      sendJson(res, 200, await parts.probe(controller.signal))
-    } finally {
-      clearTimeout(timer)
-    }
   })
 
   return disposers

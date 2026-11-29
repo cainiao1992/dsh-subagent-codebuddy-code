@@ -12,7 +12,6 @@ import { randomUUID } from 'node:crypto'
 import { accessSync, constants, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import {
-  probeEnvironment,
   readAcpModelCatalog,
   registerSettingsRoutes,
 } from './settings.js'
@@ -204,7 +203,6 @@ export function apply(ctx, raw) {
   ctx.inject(['webServer'], webCtx => registerSettingsRoutes(webCtx, {
     current: currentConfig,
     persist,
-    probe: signal => probeEnvironment(ctx, current, signal),
     models: async () => readAcpModelCatalog(),
     logger: (format, ...args) => {
       try {
