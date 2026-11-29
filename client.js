@@ -525,6 +525,41 @@ window.__ModuleLoader__.load({
 
     /* ---- the page ------------------------------------------------------ */
 
+    /** Window label for a token count, matching the option style. */
+    function windowChoicesLabel(tokens) {
+      return tokens >= 1_000_000
+        ? `${+(tokens / 1_000_000).toFixed(1)}m`
+        : `${Math.round(tokens / 1000)}k`
+    }
+
+    /**
+     * The clamp ladder filtered to what the selected model can accept, with
+     * the model's exact ceiling appended when it falls between two steps.
+     */
+    function windowChoicesFor(maxInputTokens) {
+      const steps = [
+        { value: '200k', tokens: 200_000 },
+        { value: '400k', tokens: 400_000 },
+        { value: '600k', tokens: 600_000 },
+        { value: '800k', tokens: 800_000 },
+        { value: '1m', tokens: 1_000_000 },
+      ]
+      const base = [
+        { value: '', zh: '跟随模型窗口', en: 'Model window' },
+        { value: 'auto', zh: 'auto（自动）', en: 'auto' },
+      ]
+      if (!Number.isFinite(maxInputTokens) || maxInputTokens <= 0) {
+        return [...base, ...steps.map(step => ({ value: step.value, zh: step.value, en: step.value }))]
+      }
+      const usable = steps
+        .filter(step => step.tokens <= maxInputTokens)
+        .map(step => ({ value: step.value, zh: step.value, en: step.value }))
+      const exact = steps.every(step => step.tokens !== maxInputTokens)
+        ? [{ value: windowChoicesLabel(maxInputTokens), zh: windowChoicesLabel(maxInputTokens), en: windowChoicesLabel(maxInputTokens) }]
+        : []
+      return [...base, ...usable, ...exact]
+    }
+
     function SettingsPage() {
       const t = useCopy()
       const [state, setState] = useState(null)
@@ -593,6 +628,12 @@ window.__ModuleLoader__.load({
       const reasoningHint = pickedModel === undefined ? t.reasoningHint
         : availableEfforts.length === 0 ? (zh ? '该模型不支持思考等级。' : 'This model takes no reasoning level.')
           : (zh ? `${pickedModel.name} 支持：${availableEfforts.join(' / ')}` : `${pickedModel.name} accepts ${availableEfforts.join(' / ')}`)
+      // The clamp ladder only offers what the selected model can actually
+      // accept, so a 960k model never shows 1m.
+      const windowChoices = windowChoicesFor(pickedModel?.maxInputTokens)
+      const windowHint = pickedModel?.maxInputTokens
+        ? (zh ? `${pickedModel.name} 最大输入 ${windowChoicesLabel(pickedModel.maxInputTokens)}` : `${pickedModel.name} accepts up to ${windowChoicesLabel(pickedModel.maxInputTokens)}`)
+        : t.contextHint
       const customKeys = Object.keys(form.env)
         .filter(k => k !== REGION_KEY && !AUTH_ORDER.includes(k)).sort()
       const addKey = () => {
@@ -630,11 +671,11 @@ window.__ModuleLoader__.load({
               }, effortChoices.map(item => h('option', { key: item.value || 'default', value: item.value },
                 zh ? item.zh : item.en)))),
             h('div', { style: S.divider }),
-            h(Row, { label: t.context, hint: t.contextHint },
+            h(Row, { label: t.context, hint: windowHint },
               h('select', {
                 style: S.select, value: form.contextWindow ?? '',
                 onChange: e => setField('contextWindow', e.target.value),
-              }, (state.contextWindows ?? []).map(item => h('option', { key: item.value || 'default', value: item.value },
+              }, windowChoices.map(item => h('option', { key: item.value || 'default', value: item.value },
                 zh ? item.zh : item.en)))),
           ),
         ),

@@ -224,3 +224,25 @@ test('state enum payloads carry value/label shape the page renders', async () =>
   }
   assert.ok(TOOL_GROUPS.every(g => typeof g.id === 'string' && g.tools.length > 0))
 })
+
+test('contextWindowChoices filters by model ceiling', async () => {
+  const { contextWindowChoices } = await import('../shared.js')
+  // 无上限：完整档位
+  const full = contextWindowChoices(undefined)
+  assert.ok(full.some(o => o.value === '1m'))
+  // 960k 模型：1m 不出现，出现 960k 精确档
+  const hy4 = contextWindowChoices(960000)
+  assert.ok(!hy4.some(o => o.value === '1m'), '1m must be hidden for 960k')
+  assert.ok(hy4.some(o => o.value === '800k'))
+  assert.ok(hy4.some(o => o.value === '960k'), 'exact ceiling selectable')
+  // 1M 模型：1m 在列
+  const big = contextWindowChoices(1_000_000)
+  assert.ok(big.some(o => o.value === '1m'))
+  assert.ok(!big.some(o => o.value === '960k'), 'no exact duplicate of a step')
+  // 每一项都带 value/zh/en
+  for (const list of [full, hy4, big]) {
+    for (const option of list) {
+      assert.ok(typeof option.value === 'string' && option.zh && option.en)
+    }
+  }
+})

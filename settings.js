@@ -13,6 +13,7 @@ import {
   ALLOWED_ENV_KEYS,
   AUTH_ENV_KEYS,
   CONTEXT_WINDOW_OPTIONS,
+  contextWindowChoices,
   EFFORT_OPTIONS,
   EDITABLE_KEYS,
   MODEL_ENV_KEYS,
@@ -196,7 +197,7 @@ export function registerSettingsRoutes(webCtx, parts) {
       regions: REGIONS,
       toolGroups: TOOL_GROUPS,
       efforts: EFFORT_OPTIONS,
-      contextWindows: CONTEXT_WINDOW_OPTIONS,
+      contextWindows: CONTEXT_WINDOW_OPTIONS, // full ladder, unfiltered
       allTools: ALL_TOOLS,
     })
   })

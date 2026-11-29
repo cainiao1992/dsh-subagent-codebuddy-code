@@ -48,6 +48,49 @@ export const CONTEXT_WINDOW_OPTIONS = [
   { value: '1m', zh: '1m（上限）', en: '1m (maximum)' },
 ]
 
+/** Token counts for the fixed window steps above. */
+const WINDOW_STEPS = [200_000, 400_000, 600_000, 800_000, 1_000_000]
+
+/** Human label for a token count, matching CONTEXT_WINDOW_OPTIONS style. */
+function windowLabel(tokens) {
+  return tokens >= 1_000_000
+    ? `${+(tokens / 1_000_000).toFixed(1)}m`
+    : `${Math.round(tokens / 1000)}k`
+}
+
+/**
+ * Window choices for one model, in the value/label shape the page renders.
+ *
+ * The fixed steps are the CLI's clamp ladder, but each model has its own
+ * ceiling: a 960k model must not offer 1m, because the CLI would clamp the
+ * request to the model window anyway and the option would be a lie. When the
+ * ceiling falls between two steps, the exact ceiling is appended so the
+ * model's real maximum stays selectable.
+ * @param {number|undefined} maxInputTokens - The selected model's ceiling.
+ * @returns {Array<{value: string, zh: string, en: string}>} Filtered choices.
+ */
+export function contextWindowChoices(maxInputTokens) {
+  const base = [
+    { value: '', zh: '跟随模型窗口', en: 'Model window' },
+    { value: 'auto', zh: 'auto（自动）', en: 'auto' },
+  ]
+  const fixed = CONTEXT_WINDOW_OPTIONS.filter(option => option.value !== '' && option.value !== 'auto')
+  if (!Number.isFinite(maxInputTokens) || maxInputTokens <= 0) {
+    return [...base, ...fixed]
+  }
+  const usable = fixed.filter(option => {
+    const tokens = option.value.endsWith('m')
+      ? Number.parseFloat(option.value) * 1_000_000
+      : Number.parseFloat(option.value) * 1000
+    return tokens <= maxInputTokens
+  })
+  const exact = WINDOW_STEPS.every(step => step !== maxInputTokens)
+    && maxInputTokens >= 100_000
+    ? [{ value: windowLabel(maxInputTokens), zh: windowLabel(maxInputTokens), en: windowLabel(maxInputTokens) }]
+    : []
+  return [...base, ...usable, ...exact]
+}
+
 /**
  * Deployment regions and the credentials each one actually needs. An empty
  * value means the variable is unset, which is the overseas default.
