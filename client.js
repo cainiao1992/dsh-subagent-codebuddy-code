@@ -718,17 +718,20 @@ window.__ModuleLoader__.load({
       const browserControl = h('div', {
         style: { display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-start' },
       },
+        // Mutually exclusive: signed in shows Log out, not signed in shows
+        // Browser sign-in. The status text sits beside whichever button is up.
         h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
-          h('button', {
-            type: 'button', style: S.btnSmall, onClick: startLogin,
-            disabled: login.state === 'starting' || login.state === 'awaiting',
-          }, login.state === 'starting' || login.state === 'awaiting' ? '…' : t.browserLogin),
           signedIn
-            ? h('button', { type: 'button', style: S.btnSmall, onClick: doLogout }, t.logout)
-            : null,
-          h('span', {
-            style: authStatus.error ? S.error : authStatus.ok ? S.status(true) : S.hint,
-          }, authStatus.ok ? h('span', { style: S.dot(true) }, null) || authStatus.text : authStatus.text),
+            ? h('button', {
+              type: 'button', style: S.btnSmall, onClick: doLogout,
+            }, t.logout)
+            : h('button', {
+              type: 'button', style: S.btnSmall, onClick: startLogin,
+              disabled: login.state === 'starting' || login.state === 'awaiting',
+            }, login.state === 'starting' || login.state === 'awaiting' ? '…' : t.browserLogin),
+          authStatus.ok
+            ? h('span', { style: S.status(true) }, h('span', { style: S.dot(true) }, null), authStatus.text)
+            : h('span', { style: authStatus.error ? S.error : S.hint }, authStatus.text),
         ),
         login.state === 'awaiting' && login.authUrl ? h('a', {
           href: login.authUrl, target: '_blank', rel: 'noreferrer noopener',
