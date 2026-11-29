@@ -44,7 +44,12 @@ window.__ModuleLoader__.load({
         permission: 'Permission mode',
         permissionHint: 'How unattended runs treat file and command access.',
         tools: 'Native tool whitelist',
-        toolsHint: 'Empty disables every built-in tool. Comma-separated names, or “default”.',
+        toolsHint: 'What the child may do on its own. Everything is enabled by default.',
+        toolsAll: 'All built-in tools',
+        toolsNone: 'No built-in tools',
+        toolsCount: '{n} tools selected',
+        toolsSelectAll: 'Select all',
+        toolsSelectNone: 'Select none',
         timeout: 'Run timeout',
         timeoutUnit: 'ms',
         save: 'Save',
@@ -87,7 +92,12 @@ window.__ModuleLoader__.load({
         permission: '权限模式',
         permissionHint: '无人值守运行时如何对待文件与命令访问。',
         tools: '原生工具白名单',
-        toolsHint: '留空则禁用全部内置工具；逗号分隔的工具名，或 “default”。',
+        toolsHint: '子任务可自行使用的工具；默认全部启用。',
+        toolsAll: '全部内置工具',
+        toolsNone: '不使用内置工具',
+        toolsCount: '已选 {n} 个工具',
+        toolsSelectAll: '全选',
+        toolsSelectNone: '全不选',
         timeout: '运行超时',
         timeoutUnit: '毫秒',
         save: '保存',
@@ -183,6 +193,47 @@ window.__ModuleLoader__.load({
       },
     }
 
+    /**
+     * Built-in tools grouped the way a user picks them. Names come from the
+     * CLI's tool reference; a name the running CLI no longer ships simply
+     * never appears to the model, so the list errs on the side of coverage.
+     */
+    const TOOL_GROUPS = [
+      { id: 'read', zh: '读取与检索', en: 'Read and search', tools: ['Read', 'NotebookRead', 'Grep', 'Glob', 'LSP', 'WebFetch', 'WebSearch'] },
+      { id: 'write', zh: '文件修改', en: 'File changes', tools: ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'] },
+      { id: 'exec', zh: '命令执行', en: 'Commands', tools: ['Bash', 'PowerShell', 'BashOutput', 'KillShell'] },
+      { id: 'delegate', zh: '子代理与工作流', en: 'Agents and workflows', tools: ['Agent', 'Workflow', 'Skill', 'SlashCommand', 'SendMessage', 'TaskCreate', 'TaskList', 'TaskGet', 'TaskUpdate', 'TaskOutput', 'TaskStop'] },
+      { id: 'mcp', zh: 'MCP 与工具发现', en: 'MCP and tool discovery', tools: ['ListMcpResources', 'ReadMcpResource', 'WaitForMcpServers', 'ToolSearch', 'DeferExecuteTool'] },
+      { id: 'media', zh: '生成与产物', en: 'Generation and artifacts', tools: ['ImageGen', 'VideoGen', 'Artifact', 'ArtifactControl', 'StructuredOutput'] },
+      { id: 'session', zh: '会话与计划', en: 'Session and planning', tools: ['AskUserQuestion', 'AskUserForStructuredInput', 'SendUserMessage', 'ReportFindings', 'PushNotification', 'EnterPlanMode', 'ExitPlanMode'] },
+      { id: 'worktree', zh: '工作树与调度', en: 'Worktrees and scheduling', tools: ['EnterWorktree', 'LeaveWorktree', 'CronCreate', 'CronList', 'CronDelete', 'TeamCreate', 'TeamDelete'] },
+    ]
+
+    const ALL_TOOLS = TOOL_GROUPS.flatMap(group => group.tools)
+
+    /** The CLI values that mean "everything" or "nothing". */
+    const TOOLS_ALL = 'default'
+    const TOOLS_NONE = ''
+
+    /**
+     * Read the stored whitelist into (mode, selected names).
+     * @returns an explicit value wins; any other value is a name list.
+     */
+    function readTools(value) {
+      if (value === TOOLS_ALL) return { all: true, names: new Set(ALL_TOOLS) }
+      if (value === TOOLS_NONE || value === undefined) return { all: false, names: new Set() }
+      const names = value.split(',').map(n => n.trim()).filter(Boolean)
+      return { all: false, names: new Set(names) }
+    }
+
+    /** Serialize a selection back into the CLI's comma-separated form. */
+    function writeTools(all, names) {
+      if (all) return TOOLS_ALL
+      const ordered = ALL_TOOLS.filter(tool => names.has(tool))
+      const extra = [...names].filter(name => !ALL_TOOLS.includes(name)).sort()
+      return [...ordered, ...extra].join(',')
+    }
+
     /** Variables in the order a region shows them. */
     const AUTH_ORDER = ['CODEBUDDY_API_KEY', 'CODEBUDDY_BASE_URL', 'CODEBUDDY_AUTH_TOKEN', 'CODEBUDDY_CUSTOM_HEADERS']
 
@@ -271,9 +322,9 @@ window.__ModuleLoader__.load({
         border: primary ? '0.5px solid transparent' : '0.5px solid var(--dsw-alias-border-l4)',
       }),
       btnSmall: {
-        font: 'inherit', fontSize: 12, lineHeight: '18px',
+        font: 'inherit', fontSize: 12, lineHeight: '18px', whiteSpace: 'nowrap',
         height: 26, padding: '0 10px', borderRadius: 'var(--dsw-radius-sm)',
-        cursor: 'pointer', color: 'var(--dsw-alias-label-secondary)',
+        flex: 'none', cursor: 'pointer', color: 'var(--dsw-alias-label-secondary)',
         background: 'transparent', border: '0.5px solid var(--dsw-alias-border-l4)',
       },
       footer: { display: 'flex', alignItems: 'center', gap: 12, paddingTop: 4 },
@@ -325,6 +376,128 @@ window.__ModuleLoader__.load({
         h('div', { style: S.sectionTitle }, title),
         hint ? h('div', { style: S.sectionHint }, hint) : null,
         children,
+      )
+    }
+
+    /* ---- the tool picker ----------------------------------------------- */
+
+    /**
+     * A dropdown holding the built-in tools by group. Every group has a
+     * checkbox that flips the whole group, and each tool has its own, so a
+     * user can start broad and narrow down. The trigger shows a summary
+     * instead of the raw comma list.
+     */
+    function ToolPicker({ t, zh, value, onChange }) {
+      const [open, setOpen] = useState(false)
+      const { all, names } = readTools(value)
+      const ref = React.useRef(null)
+
+      // A click outside the popover closes it, the way the host menus behave.
+      useEffect(() => {
+        if (!open) return undefined
+        const onDown = (event) => {
+          if (ref.current !== null && !ref.current.contains(event.target)) setOpen(false)
+        }
+        const onKey = (event) => { if (event.key === 'Escape') setOpen(false) }
+        document.addEventListener('mousedown', onDown)
+        document.addEventListener('keydown', onKey)
+        return () => {
+          document.removeEventListener('mousedown', onDown)
+          document.removeEventListener('keydown', onKey)
+        }
+      }, [open])
+
+      const count = names.size
+      const summary = all ? t.toolsAll
+        : count === 0 ? t.toolsNone
+          : count <= 3 ? ALL_TOOLS.filter(x => names.has(x)).join(', ')
+            : t.toolsCount.replace('{n}', String(count))
+
+      const toggleTool = (tool) => {
+        const next = new Set(names)
+        if (next.has(tool)) next.delete(tool)
+        else next.add(tool)
+        onChange(writeTools(false, next))
+      }
+
+      const groupState = (group) => {
+        const picked = group.tools.filter(tool => names.has(tool)).length
+        return picked === 0 ? 'none' : picked === group.tools.length ? 'all' : 'some'
+      }
+
+      const toggleGroup = (group) => {
+        const next = new Set(names)
+        const state = groupState(group)
+        for (const tool of group.tools) {
+          if (state === 'all') next.delete(tool)
+          else next.add(tool)
+        }
+        onChange(writeTools(false, next))
+      }
+
+      return h('div', { ref, style: { position: 'relative' } },
+        h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+          h('button', {
+            type: 'button',
+            style: { ...S.select, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, textAlign: 'start' },
+            onClick: () => setOpen(value => !value),
+            'aria-haspopup': 'listbox',
+            'aria-expanded': open,
+          },
+            h('span', { style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, summary),
+            h('span', { style: { flex: 'none', color: 'var(--dsw-alias-label-tertiary)', fontSize: 10 } }, open ? '▲' : '▼'),
+          ),
+          h('button', {
+            type: 'button', style: S.btnSmall,
+            onClick: () => onChange(all ? TOOLS_NONE : TOOLS_ALL),
+          }, all ? t.toolsSelectNone : t.toolsSelectAll),
+        ),
+        open ? h('div', {
+          style: {
+            position: 'absolute', zIndex: 20, insetInlineStart: 0, top: 'calc(100% + 4px)',
+            width: '100%', maxHeight: 320, overflowY: 'auto',
+            padding: '6px 0',
+            background: 'var(--dsw-alias-bg-overlay)',
+            border: '1px solid var(--dsw-alias-border-l4)',
+            borderRadius: 'var(--dsw-radius-sm)',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.12)',
+          },
+          role: 'listbox', 'aria-multiselectable': true,
+        },
+          TOOL_GROUPS.map(group => {
+            const state = groupState(group)
+            return h('div', { key: group.id },
+              h('label', {
+                key: `${group.id}-h`,
+                style: {
+                  display: 'flex', alignItems: 'center', gap: 8, padding: '6px 12px',
+                  cursor: 'pointer', fontSize: 12, fontWeight: 600,
+                  color: 'var(--dsw-alias-label-primary)',
+                  borderTop: '0.5px solid var(--dsw-alias-border-l2)',
+                },
+              },
+                h('input', {
+                  type: 'checkbox',
+                  checked: state === 'all',
+                  ref: node => { if (node !== null) node.indeterminate = state === 'some' },
+                  onChange: () => toggleGroup(group),
+                }),
+                h('span', { style: { flex: 1 } }, zh ? group.zh : group.en),
+                h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', fontWeight: 400 } },
+                  `${group.tools.filter(x => names.has(x)).length}/${group.tools.length}`),
+              ),
+              h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '4px 12px', padding: '2px 12px 8px 34px' } },
+                group.tools.map(tool => h('label', {
+                  key: tool,
+                  style: { display: 'flex', alignItems: 'center', gap: 5, cursor: 'pointer', fontSize: 12, color: 'var(--dsw-alias-label-secondary)' },
+                },
+                  h('input', { type: 'checkbox', checked: names.has(tool), onChange: () => toggleTool(tool) }),
+                  h('span', { style: { fontFamily: 'var(--dsw-font-mono)', fontSize: 11 } }, tool),
+                )),
+              ),
+            )
+          }),
+        ) : null,
       )
     }
 
@@ -542,9 +715,10 @@ window.__ModuleLoader__.load({
               }, state.permissionModes.map(mode => h('option', { key: mode, value: mode }, mode)))),
             h('div', { style: S.divider }),
             h(Row, { label: t.tools, hint: t.toolsHint },
-              h('input', {
-                style: S.input, value: form.tools, spellCheck: false, placeholder: '—',
-                onChange: e => setField('tools', e.target.value),
+              h(ToolPicker, {
+                t, zh,
+                value: form.tools,
+                onChange: next => setField('tools', next),
               })),
             h('div', { style: S.divider }),
             h(Row, { label: t.timeout },
@@ -554,7 +728,7 @@ window.__ModuleLoader__.load({
                   value: form.timeoutMs,
                   onChange: e => setField('timeoutMs', Number(e.target.value)),
                 }),
-                h('span', { style: S.hint }, t.timeoutUnit),
+                h('span', { style: { ...S.hint, whiteSpace: 'nowrap', flex: 'none' } }, t.timeoutUnit),
               )),
           ),
         ),

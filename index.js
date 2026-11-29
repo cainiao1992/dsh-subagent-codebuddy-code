@@ -21,7 +21,10 @@ const NPX_BIN = 'npx'
 const NPX_PACKAGE = '@tencent-ai/codebuddy-code'
 const DEFAULT_MODEL = ''
 const DEFAULT_PERMISSION_MODE = 'dontAsk'
-const DEFAULT_TOOLS = ''
+// `default` is the CLI's own "enable every built-in tool" value. A parent
+// that delegates a task generally expects the child to be able to act, so the
+// provider starts permissive and lets the settings page narrow it.
+const DEFAULT_TOOLS = 'default'
 const DEFAULT_TIMEOUT_MS = 600_000
 const DEFAULT_DISPOSE_GRACE_MS = 3_000
 const DEFAULT_MAX_STDOUT_BYTES = 8 * 1024 * 1024
