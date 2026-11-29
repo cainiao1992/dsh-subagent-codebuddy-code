@@ -69,7 +69,6 @@ window.__ModuleLoader__.load({
         loginStarting: 'Starting the login…',
         loginAwaiting: 'Finish the login in your browser; the CLI stores the token and the child picks it up.',
         loginOpen: 'Open the login page',
-        loggedInAs: 'Logged in as {n}',
         loginFailed: 'Login failed',
         envInactive: 'Stored environment credentials are kept but inactive while browser login is selected.',
         envTitle: 'Environment variables',
@@ -131,7 +130,6 @@ window.__ModuleLoader__.load({
         loginStarting: '正在启动登录…',
         loginAwaiting: '请在浏览器中完成登录；token 由 CLI 自动保存，子任务直接使用。',
         loginOpen: '打开登录页',
-        loggedInAs: '已登录：{n}',
         loginFailed: '登录失败',
         envInactive: '浏览器登录模式下，已保存的环境变量凭据保留但未启用。',
         envTitle: '环境变量',
@@ -700,16 +698,12 @@ window.__ModuleLoader__.load({
       const authStatus = (() => {
         if (login.state === 'starting') return { busy: true, text: t.loginStarting }
         if (login.state === 'awaiting') return { busy: true, text: t.loginAwaiting }
-        if (login.state === 'success') {
-          return { ok: true, text: t.loggedInAs.replace('{n}', login.userinfo?.userNickname || login.userinfo?.userName || '—') }
-        }
+        if (login.state === 'success') return { ok: true }
         if (login.state === 'error') {
           return { error: AUTH_ERROR_COPY[login.errorType]?.[zh ? 'zh' : 'en'] ?? login.error ?? t.loginFailed }
         }
         if (account === null) return { busy: true, text: t.loading }
-        if (account.ok) {
-          return { ok: true, text: t.loggedInAs.replace('{n}', account.nickname || account.userName || '—') }
-        }
+        if (account.ok) return { ok: true }
         if (account.reason === 'not-signed-in') return { text: t.loginNone }
         if (account.reason === 'rate-limited') return { text: t.accountRateLimited }
         return { error: account.error }
@@ -730,7 +724,9 @@ window.__ModuleLoader__.load({
               disabled: login.state === 'starting' || login.state === 'awaiting',
             }, login.state === 'starting' || login.state === 'awaiting' ? '…' : t.browserLogin),
           authStatus.ok
-            ? h('span', { style: S.status(true) }, h('span', { style: S.dot(true) }, null), authStatus.text)
+            ? (authStatus.text
+              ? h('span', { style: S.status(true) }, h('span', { style: S.dot(true) }, null), authStatus.text)
+              : null)
             : h('span', { style: authStatus.error ? S.error : S.hint }, authStatus.text),
         ),
         login.state === 'awaiting' && login.authUrl ? h('a', {
