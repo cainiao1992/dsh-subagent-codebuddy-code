@@ -32,6 +32,8 @@ window.__ModuleLoader__.load({
         context: 'Context window',
         contextHint: 'CODEBUDDY_AUTO_COMPACT_WINDOW',
         region: 'Region',
+        getKey: 'Get a key',
+        authHintEndpoint: 'This region also needs the enterprise service address, otherwise requests cannot reach it.',
         authTitle: 'Login and authentication',
         authHint: 'Passed to the child process. Non-interactive runs always use CODEBUDDY_API_KEY.',
         envTitle: 'Environment variables',
@@ -73,6 +75,8 @@ window.__ModuleLoader__.load({
         context: '上下文大小',
         contextHint: 'CODEBUDDY_AUTO_COMPACT_WINDOW',
         region: '服务区域',
+        getKey: '获取密钥',
+        authHintEndpoint: '该区域还需填写企业服务地址，否则请求无法指向企业服务。',
         authTitle: '🔐 登录认证',
         authHint: '注入子进程；非交互模式始终使用 CODEBUDDY_API_KEY。',
         envTitle: '环境变量',
@@ -98,23 +102,89 @@ window.__ModuleLoader__.load({
      * The deployment region the CLI talks to. An empty value means the
      * variable is unset, which is how the overseas service is selected.
      */
-    const REGIONS = [
-      { value: '', zh: '海外版（默认）', en: 'Overseas (default)', zhHint: '不设置，连接海外服务', enHint: 'Unset: connects to the overseas service' },
-      { value: 'internal', zh: '中国版', en: 'China', zhHint: '连接中国区服务', enHint: 'Connects to the China region' },
-      { value: 'ioa', zh: 'iOA 版', en: 'iOA', zhHint: '连接腾讯 iOA 内网服务', enHint: 'Connects to the Tencent iOA intranet' },
-      { value: 'cloudhosted', zh: '专享版', en: 'Dedicated', zhHint: '连接腾讯代运维的企业实例', enHint: 'Connects to a Tencent-operated enterprise instance' },
-      { value: 'selfhosted', zh: '私有化部署', en: 'Self-hosted', zhHint: '连接客户自建的企业服务', enHint: 'Connects to a customer-run enterprise service' },
-    ]
-
     const REGION_KEY = 'CODEBUDDY_INTERNET_ENVIRONMENT'
 
-    // The remaining authentication entries stay free-text.
-    const AUTH_ENV = [
-      ['CODEBUDDY_API_KEY', 'API key', '密码', true],
-      ['CODEBUDDY_AUTH_TOKEN', 'Platform token', '平台令牌', true],
-      ['CODEBUDDY_CUSTOM_HEADERS', 'Name: Value, newline-separated', 'Name: Value，换行分隔', false],
-      ['CODEBUDDY_BASE_URL', 'Gateway or proxy endpoint', '企业网关或代理地址', false],
+    /**
+     * Every region the CLI distinguishes, with the credentials that region
+     * actually needs. `endpoint: true` marks the two enterprise deployments
+     * whose service address is customer-supplied, so an API key alone cannot
+     * reach them.
+     */
+    const REGIONS = [
+      {
+        value: '',
+        zh: '海外版（默认）', en: 'Overseas (default)',
+        zhHint: '不设置，连接海外服务', enHint: 'Unset: connects to the overseas service',
+        keysUrl: 'https://www.codebuddy.ai/profile/keys',
+        endpoint: false,
+        required: ['CODEBUDDY_API_KEY'],
+        optional: ['CODEBUDDY_AUTH_TOKEN'],
+      },
+      {
+        value: 'internal',
+        zh: '中国版', en: 'China',
+        zhHint: '连接中国区服务', enHint: 'Connects to the China region',
+        keysUrl: 'https://copilot.tencent.com/profile/',
+        endpoint: false,
+        required: ['CODEBUDDY_API_KEY'],
+        optional: ['CODEBUDDY_AUTH_TOKEN'],
+      },
+      {
+        value: 'ioa',
+        zh: 'iOA 版', en: 'iOA',
+        zhHint: '连接腾讯 iOA 内网服务', enHint: 'Connects to the Tencent iOA intranet',
+        keysUrl: 'https://tencent.sso.copilot.tencent.com/profile/keys',
+        endpoint: false,
+        required: ['CODEBUDDY_API_KEY'],
+        optional: ['CODEBUDDY_AUTH_TOKEN'],
+      },
+      {
+        value: 'cloudhosted',
+        zh: '专享版', en: 'Dedicated',
+        zhHint: '连接腾讯代运维的企业实例', enHint: 'Connects to a Tencent-operated enterprise instance',
+        keysUrl: null,
+        endpoint: true,
+        required: ['CODEBUDDY_API_KEY', 'CODEBUDDY_BASE_URL'],
+        optional: ['CODEBUDDY_AUTH_TOKEN'],
+      },
+      {
+        value: 'selfhosted',
+        zh: '私有化部署', en: 'Self-hosted',
+        zhHint: '连接客户自建的企业服务', enHint: 'Connects to a customer-run enterprise service',
+        keysUrl: null,
+        endpoint: true,
+        required: ['CODEBUDDY_API_KEY', 'CODEBUDDY_BASE_URL'],
+        optional: ['CODEBUDDY_AUTH_TOKEN'],
+      },
     ]
+
+    /** Per-variable metadata: label copy and whether the value is a secret. */
+    const AUTH_META = {
+      CODEBUDDY_API_KEY: {
+        zh: 'API 密钥', en: 'API key',
+        zhHint: '个人开发者最常用的方式', enHint: 'The usual choice for individual developers',
+        secret: true,
+      },
+      CODEBUDDY_AUTH_TOKEN: {
+        zh: '平台令牌', en: 'Platform token',
+        zhHint: '优先级最高；已有 OAuth token 时填这里', enHint: 'Highest priority; use an existing OAuth token',
+        secret: true,
+      },
+      CODEBUDDY_BASE_URL: {
+        zh: '企业服务地址', en: 'Service address',
+        zhHint: '企业自定义地址，如 https://your-company.copilot.qq.com',
+        enHint: 'Customer-supplied, e.g. https://your-company.copilot.qq.com',
+        secret: false,
+      },
+      CODEBUDDY_CUSTOM_HEADERS: {
+        zh: '自定义请求头', en: 'Custom headers',
+        zhHint: 'Name: Value，多个用换行分隔', enHint: 'Name: Value, newline-separated',
+        secret: false,
+      },
+    }
+
+    /** Variables in the order a region shows them. */
+    const AUTH_ORDER = ['CODEBUDDY_API_KEY', 'CODEBUDDY_BASE_URL', 'CODEBUDDY_AUTH_TOKEN', 'CODEBUDDY_CUSTOM_HEADERS']
 
     /* ---- styles, in one place so every row shares the host rhythm ------- */
 
@@ -145,6 +215,7 @@ window.__ModuleLoader__.load({
         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
       },
       hint: { fontSize: 12, lineHeight: '17px', color: 'var(--dsw-alias-label-tertiary)' },
+      required: { marginLeft: 2, color: 'var(--dsw-alias-state-error-primary)' },
 
       input: {
         font: 'inherit', fontSize: 13, lineHeight: '20px',
@@ -236,10 +307,13 @@ window.__ModuleLoader__.load({
      * One label/control row. The hint belongs to the label column so every
      * control keeps the same vertical position down the panel.
      */
-    function Row({ label, hint, mono, children }) {
+    function Row({ label, hint, mono, required, children }) {
       return h('div', { style: S.field },
         h('div', { style: S.labelCol },
-          h('div', { style: mono ? S.labelMono : S.label, title: mono ? label : undefined }, label),
+          h('div', { style: mono ? S.labelMono : S.label, title: mono ? label : undefined },
+            label,
+            required ? h('span', { style: S.required }, '*') : null,
+          ),
           hint ? h('div', { style: S.hint }, hint) : null,
         ),
         h('div', { style: { paddingTop: 2 } }, children),
@@ -302,8 +376,14 @@ window.__ModuleLoader__.load({
           h('div', { style: S.subtitle }, status.kind === 'error' ? status.message : t.loading))
       }
 
+      const zh = t === COPY.zh
+      const region = REGIONS.find(r => r.value === (form.env[REGION_KEY] ?? '')) ?? REGIONS[0]
+      // Only the credentials this region can use; the rest would be noise or,
+      // for the enterprise address, unusable.
+      const shownAuthKeys = AUTH_ORDER.filter(key =>
+        region.required.includes(key) || region.optional.includes(key) || key === 'CODEBUDDY_CUSTOM_HEADERS')
       const customKeys = Object.keys(form.env)
-        .filter(k => k !== REGION_KEY && !AUTH_ENV.some(([name]) => name === k)).sort()
+        .filter(k => k !== REGION_KEY && !AUTH_ORDER.includes(k)).sort()
       const probeOk = probe?.ready === true
       const viaText = probe === null ? null
         : probe.via === 'path' ? t.viaPath
@@ -368,37 +448,52 @@ window.__ModuleLoader__.load({
           ),
         ),
 
-        h(Section, { title: t.authTitle, hint: t.authHint },
+        h(Section, {
+          title: t.authTitle,
+          hint: region.endpoint ? t.authHintEndpoint : t.authHint,
+        },
           h('div', { style: S.panel },
-            // Region first: it decides which service every other credential
-            // below is talking to, and the CLI reads it as an ordinary
-            // environment variable, so it writes into the same map.
+            // Region first: it decides which service the credentials below are
+            // talking to, and the CLI reads it as an ordinary environment
+            // variable, so it writes into the same map.
             h(Row, {
               label: t.region,
-              hint: (REGIONS.find(r => r.value === (form.env[REGION_KEY] ?? ''))
-                ?? REGIONS[0])[t === COPY.zh ? 'zhHint' : 'enHint'],
+              hint: region[zh ? 'zhHint' : 'enHint'],
             }, h('select', {
               style: S.select,
               value: form.env[REGION_KEY] ?? '',
               onChange: e => setEnv(REGION_KEY, e.target.value),
-            }, REGIONS.map(region => h('option', { key: region.value || 'default', value: region.value },
-              t === COPY.zh ? region.zh : region.en)))),
-            h('div', { style: S.divider }),
-            AUTH_ENV.map(([key, enHint, zhHint, secret], index) => [
-              index === 0 ? null : h('div', { key: `${key}-d`, style: S.divider }),
+            }, REGIONS.map(item => h('option', { key: item.value || 'default', value: item.value },
+              zh ? item.zh : item.en)))),
+            ...shownAuthKeys.map(key => [
+              h('div', { key: `${key}-d`, style: S.divider }),
               h(Row, {
                 key,
-                label: key,
-                mono: true,
-                hint: t === COPY.zh ? zhHint : enHint,
+                label: AUTH_META[key][zh ? 'zh' : 'en'],
+                mono: false,
+                required: region.required.includes(key),
+                hint: AUTH_META[key][zh ? 'zhHint' : 'enHint'],
               }, h('input', {
                 style: S.input,
-                type: secret ? 'password' : 'text',
+                type: AUTH_META[key].secret ? 'password' : 'text',
                 spellCheck: false, autoComplete: 'off', placeholder: '—',
                 value: form.env[key] ?? '',
                 onChange: e => setEnv(key, e.target.value),
               })),
             ]),
+            // Where the key for this region comes from, when the platform
+            // publishes one. Enterprise deployments have no self-service page.
+            region.keysUrl === null ? null : [
+              h('div', { key: 'keys-d', style: S.divider }),
+              h('div', { key: 'keys', style: { ...S.field, gridTemplateColumns: 'minmax(150px, 244px) minmax(0, 1fr)' } },
+                h('div', { style: { ...S.labelCol, paddingTop: 6 } }, h('div', { style: S.label }, t.getKey)),
+                h('div', { style: { paddingTop: 6 } },
+                  h('a', {
+                    href: region.keysUrl, target: '_blank', rel: 'noreferrer noopener',
+                    style: { fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-link)', wordBreak: 'break-all' },
+                  }, region.keysUrl)),
+              ),
+            ],
           ),
         ),
 
