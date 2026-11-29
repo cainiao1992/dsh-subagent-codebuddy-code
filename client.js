@@ -5,138 +5,199 @@ window.__ModuleLoader__.load({
     const h = React.createElement
     const { useState, useEffect, useCallback, useMemo } = React
 
-    const NS = 'subagent-codebuddy-code'
     const BASE = '/dsh-codebuddy-code'
 
-    /** Bilingual copy; the Host page language picks the row. */
+    /* ---- copy ---------------------------------------------------------- */
+
     const COPY = {
       en: {
         title: 'CodeBuddy Code',
-        description: 'Configure the CodeBuddy Code subagent: model, authentication, permissions and CLI environment.',
-        model: 'Model',
-        modelHint: 'Empty uses the CLI default model.',
+        subtitle: 'Model, authentication, permissions and CLI environment for the CodeBuddy subagent.',
+        checkTitle: 'Environment check',
+        checkBody: 'Resolves the CLI exactly as a delegation would: codebuddy on PATH first, then npx.',
+        checkRun: 'Check',
+        checkRunning: 'Checking…',
+        ready: 'Ready',
+        notReady: 'Not ready',
+        viaPath: 'codebuddy on PATH',
+        viaNpx: 'npx -y @tencent-ai/codebuddy-code',
+        unavailable: 'Neither codebuddy nor npx was found',
+        modelTitle: 'Model',
+        bin: 'Executable',
+        binHint: 'A command on PATH or an absolute path.',
+        model: 'Default model',
+        modelHint: 'Leave empty to use the CLI default.',
         reasoning: 'Thinking budget',
-        reasoningHint: 'Maps to MAX_THINKING_TOKENS.',
+        reasoningHint: 'MAX_THINKING_TOKENS',
         context: 'Context window',
-        contextHint: 'Maps to CODEBUDDY_AUTO_COMPACT_WINDOW.',
-        auth: 'Login and authentication',
-        authHint: 'Values go to the child process only (CODEBUDDY_API_KEY is the one -p mode always uses).',
-        env: 'Environment variables',
-        envHint: 'Sends to the CLI process after the harness keeps its own secrets out.',
+        contextHint: 'CODEBUDDY_AUTO_COMPACT_WINDOW',
+        authTitle: 'Login and authentication',
+        authHint: 'Passed to the child process. Non-interactive runs always use CODEBUDDY_API_KEY.',
+        envTitle: 'Environment variables',
+        envHint: 'Extra variables for the CLI process.',
+        envAdd: 'Add',
+        envEmpty: 'No extra variables.',
+        permTitle: 'Permissions and limits',
         permission: 'Permission mode',
         permissionHint: 'How unattended runs treat file and command access.',
         tools: 'Native tool whitelist',
-        toolsHint: 'Empty disables every built-in tool.',
-        check: 'Environment check',
-        checkHint: 'Resolves the CLI exactly as a delegation would.',
-        runCheck: 'Run check',
-        checking: 'Checking…',
-        ready: 'Ready',
-        notReady: 'Not ready',
-        viaPath: 'Using codebuddy on PATH',
-        viaNpx: 'Using npx -y @tencent-ai/codebuddy-code',
-        unavailable: 'Neither codebuddy nor npx was found',
+        toolsHint: 'Empty disables every built-in tool. Comma-separated names, or “default”.',
+        timeout: 'Run timeout',
+        timeoutUnit: 'ms',
         save: 'Save',
         saving: 'Saving…',
         saved: 'Saved',
-        failed: 'Failed',
-        addEnv: 'Add variable',
         remove: 'Remove',
-        timeout: 'Run timeout (ms)',
-        bin: 'Executable',
-        binHint: 'A CLI name on PATH, or an absolute path.',
+        loading: 'Loading…',
       },
       zh: {
         title: 'CodeBuddy Code',
-        description: '配置 CodeBuddy Code 子智能体：模型、登录认证、权限与 CLI 环境。',
-        model: '默认模型',
-        modelHint: '留空则使用 CLI 默认模型。',
-        reasoning: '思考等级',
-        reasoningHint: '写入 MAX_THINKING_TOKENS。',
-        context: '上下文大小',
-        contextHint: '写入 CODEBUDDY_AUTO_COMPACT_WINDOW。',
-        auth: '🔐 登录认证',
-        authHint: '仅注入子进程（-p 模式始终使用 CODEBUDDY_API_KEY）。',
-        env: '环境变量',
-        envHint: '在宿主清理自身密钥后注入 CLI 进程。',
-        permission: '权限模式',
-        permissionHint: '无人值守运行时如何对待文件与命令访问。',
-        tools: '原生工具白名单',
-        toolsHint: '留空则禁用全部内置工具。',
-        check: '环境检查',
-        checkHint: '按真实委派的方式解析 CLI。',
-        runCheck: '开始检查',
-        checking: '检查中…',
+        subtitle: '配置 CodeBuddy 子智能体的模型、登录认证、权限与 CLI 环境。',
+        checkTitle: '环境检查',
+        checkBody: '按真实委派的方式解析 CLI：优先 PATH 中的 codebuddy，其次 npx。',
+        checkRun: '开始检查',
+        checkRunning: '检查中…',
         ready: '可用',
         notReady: '不可用',
         viaPath: '使用 PATH 中的 codebuddy',
         viaNpx: '使用 npx -y @tencent-ai/codebuddy-code',
         unavailable: 'codebuddy 与 npx 均未找到',
+        modelTitle: '模型',
+        bin: '可执行文件',
+        binHint: 'PATH 中的命令名，或绝对路径。',
+        model: '默认模型',
+        modelHint: '留空则使用 CLI 默认模型。',
+        reasoning: '思考等级',
+        reasoningHint: 'MAX_THINKING_TOKENS',
+        context: '上下文大小',
+        contextHint: 'CODEBUDDY_AUTO_COMPACT_WINDOW',
+        authTitle: '🔐 登录认证',
+        authHint: '注入子进程；非交互模式始终使用 CODEBUDDY_API_KEY。',
+        envTitle: '环境变量',
+        envHint: '为 CLI 进程追加的变量。',
+        envAdd: '添加',
+        envEmpty: '暂无额外变量。',
+        permTitle: '权限与限制',
+        permission: '权限模式',
+        permissionHint: '无人值守运行时如何对待文件与命令访问。',
+        tools: '原生工具白名单',
+        toolsHint: '留空则禁用全部内置工具；逗号分隔的工具名，或 “default”。',
+        timeout: '运行超时',
+        timeoutUnit: '毫秒',
         save: '保存',
         saving: '保存中…',
         saved: '已保存',
-        failed: '失败',
-        addEnv: '添加变量',
         remove: '删除',
-        timeout: '运行超时（毫秒）',
-        bin: '可执行文件',
-        binHint: 'PATH 中的命令名，或绝对路径。',
+        loading: '加载中…',
       },
     }
 
     const AUTH_ENV = [
-      'CODEBUDDY_API_KEY',
-      'CODEBUDDY_AUTH_TOKEN',
-      'CODEBUDDY_CUSTOM_HEADERS',
-      'CODEBUDDY_BASE_URL',
-      'CODEBUDDY_INTERNET_ENVIRONMENT',
-    ]
-    const MODEL_ENV = [
-      'MAX_THINKING_TOKENS',
-      'CODEBUDDY_AUTO_COMPACT_WINDOW',
-      'CODEBUDDY_CODE_MAX_OUTPUT_TOKENS',
+      ['CODEBUDDY_API_KEY', 'API key', '密码', true],
+      ['CODEBUDDY_AUTH_TOKEN', 'Platform token', '平台令牌', true],
+      ['CODEBUDDY_CUSTOM_HEADERS', 'Name: Value, newline-separated', 'Name: Value，换行分隔', false],
+      ['CODEBUDDY_BASE_URL', 'Gateway or proxy endpoint', '企业网关或代理地址', false],
+      ['CODEBUDDY_INTERNET_ENVIRONMENT', 'internal / ioa', 'internal / ioa', false],
     ]
 
-    const styles = {
-      root: { display: 'flex', flexDirection: 'column', gap: 18, padding: '4px 0' },
-      group: { display: 'flex', flexDirection: 'column', gap: 10 },
-      legend: { fontSize: 12, fontWeight: 600, letterSpacing: '0.02em', textTransform: 'uppercase', color: 'var(--dsw-alias-text-secondary)' },
-      field: { display: 'flex', flexDirection: 'column', gap: 4 },
-      label: { fontSize: 13, color: 'var(--dsw-alias-text-primary)' },
-      hint: { fontSize: 12, color: 'var(--dsw-alias-text-secondary)' },
+    /* ---- styles, in one place so every row shares the host rhythm ------- */
+
+    const S = {
+      page: {
+        display: 'flex', flexDirection: 'column', gap: 24,
+        maxWidth: 620, color: 'var(--dsw-alias-label-primary)',
+      },
+      head: { display: 'flex', flexDirection: 'column', gap: 4 },
+      title: { fontSize: 15, fontWeight: 600, lineHeight: '22px' },
+      subtitle: { fontSize: 13, lineHeight: '20px', color: 'var(--dsw-alias-label-secondary)' },
+
+      section: { display: 'flex', flexDirection: 'column', gap: 2 },
+      sectionTitle: { fontSize: 13, fontWeight: 600, lineHeight: '20px', marginBottom: 2 },
+      sectionHint: { fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: 8 },
+
+      // A field is a two-column row: label on the left, control on the right.
+      field: {
+        display: 'grid', gridTemplateColumns: 'minmax(150px, 244px) minmax(0, 1fr)',
+        alignItems: 'start', gap: 18, padding: '9px 0',
+      },
+      labelCol: { display: 'flex', flexDirection: 'column', gap: 1, paddingTop: 6, minWidth: 0, overflow: 'hidden' },
+      label: { fontSize: 13, lineHeight: '20px', color: 'var(--dsw-alias-label-primary)' },
+      labelMono: {
+        fontFamily: 'var(--dsw-font-mono)', fontSize: 10.5, lineHeight: '16px',
+        letterSpacing: '-0.01em', color: 'var(--dsw-alias-label-secondary)',
+        width: '100%', minWidth: 0,
+        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+      },
+      hint: { fontSize: 12, lineHeight: '17px', color: 'var(--dsw-alias-label-tertiary)' },
+
       input: {
-        font: 'inherit', fontSize: 13, padding: '6px 8px', borderRadius: 6,
-        border: '1px solid var(--dsw-alias-border-default)',
-        background: 'var(--dsw-alias-bg-input)', color: 'var(--dsw-alias-text-primary)',
-        width: '100%', boxSizing: 'border-box',
+        font: 'inherit', fontSize: 13, lineHeight: '20px',
+        width: '100%', boxSizing: 'border-box', height: 32, padding: '0 10px',
+        color: 'var(--dsw-alias-label-primary)',
+        background: 'var(--dsw-alias-bg-base)',
+        border: '1px solid var(--dsw-alias-border-l4)',
+        borderRadius: 'var(--dsw-radius-sm)',
+        outline: 'none',
+        boxShadow: '0 1px 1px rgba(0,0,0,0.03)',
       },
       select: {
-        font: 'inherit', fontSize: 13, padding: '6px 8px', borderRadius: 6,
-        border: '1px solid var(--dsw-alias-border-default)',
-        background: 'var(--dsw-alias-bg-input)', color: 'var(--dsw-alias-text-primary)',
+        font: 'inherit', fontSize: 13, lineHeight: '20px',
+        width: '100%', boxSizing: 'border-box', height: 32, padding: '0 8px',
+        color: 'var(--dsw-alias-label-primary)',
+        background: 'var(--dsw-alias-bg-base)',
+        border: '1px solid var(--dsw-alias-border-l4)',
+        borderRadius: 'var(--dsw-radius-sm)',
+        outline: 'none', cursor: 'pointer',
+        boxShadow: '0 1px 1px rgba(0,0,0,0.03)',
       },
-      row: { display: 'flex', gap: 8, alignItems: 'flex-end' },
-      actions: { display: 'flex', gap: 8, alignItems: 'center' },
-      button: {
-        font: 'inherit', fontSize: 13, padding: '6px 12px', borderRadius: 6, cursor: 'pointer',
-        border: '1px solid var(--dsw-alias-border-default)',
-        background: 'var(--dsw-alias-bg-secondary)', color: 'var(--dsw-alias-text-primary)',
+
+      // The gray panel groups the fields of one section, as host pages do.
+      panel: {
+        display: 'flex', flexDirection: 'column',
+        padding: '2px 16px',
+        borderRadius: 'var(--dsw-radius-md)',
+        background: 'var(--dsw-alias-bg-module-platform)',
       },
-      primary: {
-        font: 'inherit', fontSize: 13, padding: '6px 12px', borderRadius: 6, cursor: 'pointer',
-        border: '1px solid transparent', background: 'var(--dsw-alias-accent-primary)',
-        color: 'var(--dsw-alias-text-on-accent)',
-      },
-      envRow: { display: 'grid', gridTemplateColumns: 'minmax(140px, 1fr) minmax(160px, 2fr) auto', gap: 8, alignItems: 'center' },
-      badge: (ok) => ({
-        fontSize: 12, padding: '2px 8px', borderRadius: 999,
-        background: ok ? 'var(--dsw-alias-bg-success-subtle)' : 'var(--dsw-alias-bg-danger-subtle)',
-        color: ok ? 'var(--dsw-alias-text-success)' : 'var(--dsw-alias-text-danger)',
+      divider: { height: 0.5, background: 'var(--dsw-alias-border-l2)' },
+
+      status: (ok) => ({
+        display: 'inline-flex', alignItems: 'center', gap: 6,
+        fontSize: 12, lineHeight: '18px',
+        color: ok ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-error-primary)',
       }),
-      mono: { fontFamily: 'var(--dsw-alias-font-mono)', fontSize: 12, wordBreak: 'break-all' },
+      dot: (ok) => ({
+        width: 6, height: 6, borderRadius: 999, flex: 'none',
+        background: ok ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-error-primary)',
+      }),
+      mono: {
+        fontFamily: 'var(--dsw-alias-font-mono, ui-monospace, SFMono-Regular, monospace)',
+        fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-secondary)',
+        overflowWrap: 'anywhere',
+      },
+
+      btn: (primary) => ({
+        font: 'inherit', fontSize: 13, lineHeight: '20px',
+        height: 32, padding: '0 14px', borderRadius: 'var(--dsw-radius-md)',
+        cursor: 'pointer',
+        color: primary ? 'var(--dsw-alias-label-on-color)' : 'var(--dsw-alias-label-primary)',
+        background: primary ? 'var(--dsw-alias-button-primary-fill)' : 'var(--dsw-alias-bg-layer-2)',
+        border: primary ? '0.5px solid transparent' : '0.5px solid var(--dsw-alias-border-l4)',
+      }),
+      btnSmall: {
+        font: 'inherit', fontSize: 12, lineHeight: '18px',
+        height: 26, padding: '0 10px', borderRadius: 'var(--dsw-radius-sm)',
+        cursor: 'pointer', color: 'var(--dsw-alias-label-secondary)',
+        background: 'transparent', border: '0.5px solid var(--dsw-alias-border-l4)',
+      },
+      footer: { display: 'flex', alignItems: 'center', gap: 12, paddingTop: 4 },
+      error: {
+        fontSize: 12, lineHeight: '18px',
+        color: 'var(--dsw-alias-state-error-primary)', overflowWrap: 'anywhere',
+      },
     }
 
-    /** Pick the dictionary that matches the page language, falling back to English. */
+    /* ---- helpers ------------------------------------------------------- */
+
     function useCopy() {
       return useMemo(() => {
         const lang = (typeof navigator !== 'undefined' && navigator.language || 'en').toLowerCase()
@@ -146,8 +207,7 @@ window.__ModuleLoader__.load({
 
     async function jsonFetch(path, init) {
       const response = await fetch(`${BASE}${path}`, {
-        headers: { 'content-type': 'application/json' },
-        ...init,
+        headers: { 'content-type': 'application/json' }, ...init,
       })
       const text = await response.text()
       let body
@@ -156,13 +216,29 @@ window.__ModuleLoader__.load({
       return body
     }
 
-    function Field({ label, hint, children }) {
-      return h('div', { style: styles.field },
-        h('label', { style: styles.label }, label),
-        children,
-        hint ? h('div', { style: styles.hint }, hint) : null,
+    /**
+     * One label/control row. The hint belongs to the label column so every
+     * control keeps the same vertical position down the panel.
+     */
+    function Row({ label, hint, mono, children }) {
+      return h('div', { style: S.field },
+        h('div', { style: S.labelCol },
+          h('div', { style: mono ? S.labelMono : S.label, title: mono ? label : undefined }, label),
+          hint ? h('div', { style: S.hint }, hint) : null,
+        ),
+        h('div', { style: { paddingTop: 2 } }, children),
       )
     }
+
+    function Section({ title, hint, children }) {
+      return h('section', { style: S.section },
+        h('div', { style: S.sectionTitle }, title),
+        hint ? h('div', { style: S.sectionHint }, hint) : null,
+        children,
+      )
+    }
+
+    /* ---- the page ------------------------------------------------------ */
 
     function SettingsPage() {
       const t = useCopy()
@@ -171,49 +247,29 @@ window.__ModuleLoader__.load({
       const [status, setStatus] = useState({ kind: 'idle' })
       const [probe, setProbe] = useState(null)
       const [probing, setProbing] = useState(false)
+      const [newKey, setNewKey] = useState('')
 
       useEffect(() => {
         let cancelled = false
         jsonFetch('/state')
-          .then((body) => {
-            if (cancelled) return
-            setState(body)
-            setForm({ ...body.settings })
-          })
+          .then((body) => { if (!cancelled) { setState(body); setForm({ ...body.settings }) } })
           .catch((error) => { if (!cancelled) setStatus({ kind: 'error', message: error.message }) })
         return () => { cancelled = true }
       }, [])
 
-      const setEnvKey = useCallback((key, value) => {
-        setForm((prev) => {
-          const env = { ...prev.env }
-          if (value === '') delete env[key]
-          else env[key] = value
-          return { ...prev, env }
-        })
-      }, [])
-
-      const [newKey, setNewKey] = useState('')
-      const addEnv = useCallback(() => {
-        const key = newKey.trim()
-        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
-          setStatus({ kind: 'error', message: 'Invalid environment variable name' })
-          return
-        }
-        setForm((prev) => ({ ...prev, env: { ...prev.env, [key]: prev.env[key] ?? '' } }))
-        setNewKey('')
-      }, [newKey])
+      const setField = useCallback((key, value) => setForm(prev => ({ ...prev, [key]: value })), [])
+      const setEnv = useCallback((key, value) => setForm((prev) => {
+        const env = { ...prev.env }
+        if (value === '') delete env[key]
+        else env[key] = value
+        return { ...prev, env }
+      }), [])
 
       const runProbe = useCallback(async () => {
         setProbing(true)
-        try {
-          setProbe(await jsonFetch('/probe', { method: 'POST' }))
-          setStatus({ kind: 'idle' })
-        } catch (error) {
-          setStatus({ kind: 'error', message: error.message })
-        } finally {
-          setProbing(false)
-        }
+        try { setProbe(await jsonFetch('/probe', { method: 'POST' })) }
+        catch (error) { setStatus({ kind: 'error', message: error.message }) }
+        finally { setProbing(false) }
       }, [])
 
       const save = useCallback(async () => {
@@ -222,132 +278,168 @@ window.__ModuleLoader__.load({
           const body = await jsonFetch('/settings', { method: 'POST', body: JSON.stringify(form) })
           setForm({ ...body.settings })
           setStatus({ kind: 'saved' })
-        } catch (error) {
-          setStatus({ kind: 'error', message: error.message })
-        }
+        } catch (error) { setStatus({ kind: 'error', message: error.message }) }
       }, [form])
 
       if (form === null || state === null) {
-        return h('div', { style: styles.root },
-          h('div', { style: styles.hint }, status.kind === 'error' ? status.message : t.checking))
+        return h('div', { style: S.page },
+          h('div', { style: S.subtitle }, status.kind === 'error' ? status.message : t.loading))
       }
 
-      const envKeys = Array.from(new Set([...Object.keys(form.env), ...AUTH_ENV, ...MODEL_ENV])).sort()
+      const customKeys = Object.keys(form.env)
+        .filter(k => !AUTH_ENV.some(([name]) => name === k)).sort()
       const probeOk = probe?.ready === true
+      const viaText = probe === null ? null
+        : probe.via === 'path' ? t.viaPath
+          : probe.via === 'npx' ? t.viaNpx : t.unavailable
 
-      return h('div', { style: styles.root },
-        h('div', null,
-          h('div', { style: styles.label, fontWeight: 600, fontSize: 14 }, t.title),
-          h('div', { style: styles.hint }, t.description),
+      const addKey = () => {
+        const key = newKey.trim()
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
+          setStatus({ kind: 'error', message: 'Invalid environment variable name' })
+          return
+        }
+        if (!(key in form.env)) setEnv(key, '')
+        setNewKey('')
+      }
+
+      return h('div', { style: S.page },
+        h('div', { style: S.head },
+          h('div', { style: S.title }, t.title),
+          h('div', { style: S.subtitle }, t.subtitle),
         ),
 
-        h('fieldset', { style: { ...styles.group, border: 'none', margin: 0, padding: 0 } },
-          h('legend', { style: styles.legend }, t.check),
-          h('div', { style: styles.actions },
-            h('button', { style: styles.primary, onClick: runProbe, disabled: probing },
-              probing ? t.checking : t.runCheck),
-            probe === null ? null : h('span', { style: styles.badge(probeOk) }, probeOk ? t.ready : t.notReady),
+        h(Section, { title: t.checkTitle, hint: t.checkBody },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
+            h('button', { style: S.btn(false), onClick: runProbe, disabled: probing },
+              probing ? t.checkRunning : t.checkRun),
+            probe === null ? null : h('span', { style: S.status(probeOk) },
+              h('span', { style: S.dot(probeOk) }), probeOk ? t.ready : t.notReady),
           ),
-          h('div', { style: styles.hint }, t.checkHint),
-          probe === null ? null : h('div', { style: styles.field },
-            h('div', { style: styles.mono },
-              probe.via === 'path' ? t.viaPath : probe.via === 'npx' ? t.viaNpx : t.unavailable),
-            probe.effectiveArgv === null ? null
-              : h('div', { style: styles.mono }, probe.effectiveArgv.join(' ')),
+          probe === null ? null : h('div', { style: { ...S.mono, marginTop: 10 } },
+            viaText,
+            probe.effectiveArgv === null ? null : h('div', null, probe.effectiveArgv.join(' ')),
           ),
         ),
 
-        h('fieldset', { style: { ...styles.group, border: 'none', margin: 0, padding: 0 } },
-          h('legend', { style: styles.legend }, t.model),
-          h(Field, { label: t.bin, hint: t.binHint },
-            h('input', {
-              style: styles.input, value: form.bin,
-              onChange: (e) => setForm({ ...form, bin: e.target.value }),
-            })),
-          h(Field, { label: t.model, hint: t.modelHint },
-            h('input', {
-              style: styles.input, value: form.model,
-              onChange: (e) => setForm({ ...form, model: e.target.value }),
-            })),
-          h(Field, { label: t.reasoning, hint: t.reasoningHint },
-            h('input', {
-              style: styles.input, value: form.env.MAX_THINKING_TOKENS ?? '',
-              onChange: (e) => setEnvKey('MAX_THINKING_TOKENS', e.target.value),
-            })),
-          h(Field, { label: t.context, hint: t.contextHint },
-            h('input', {
-              style: styles.input, value: form.env.CODEBUDDY_AUTO_COMPACT_WINDOW ?? '',
-              onChange: (e) => setEnvKey('CODEBUDDY_AUTO_COMPACT_WINDOW', e.target.value),
-            })),
+        h(Section, { title: t.modelTitle },
+          h('div', { style: S.panel },
+            h(Row, { label: t.bin, hint: t.binHint },
+              h('input', {
+                style: S.input, value: form.bin, spellCheck: false,
+                onChange: e => setField('bin', e.target.value),
+              })),
+            h('div', { style: S.divider }),
+            h(Row, { label: t.model, hint: t.modelHint },
+              h('input', {
+                style: S.input, value: form.model, spellCheck: false, placeholder: '—',
+                onChange: e => setField('model', e.target.value),
+              })),
+            h('div', { style: S.divider }),
+            h(Row, { label: t.reasoning, hint: t.reasoningHint },
+              h('input', {
+                style: S.input, inputMode: 'numeric', placeholder: '—',
+                value: form.env.MAX_THINKING_TOKENS ?? '',
+                onChange: e => setEnv('MAX_THINKING_TOKENS', e.target.value),
+              })),
+            h('div', { style: S.divider }),
+            h(Row, { label: t.context, hint: t.contextHint },
+              h('input', {
+                style: S.input, inputMode: 'numeric', placeholder: '—',
+                value: form.env.CODEBUDDY_AUTO_COMPACT_WINDOW ?? '',
+                onChange: e => setEnv('CODEBUDDY_AUTO_COMPACT_WINDOW', e.target.value),
+              })),
+          ),
         ),
 
-        h('fieldset', { style: { ...styles.group, border: 'none', margin: 0, padding: 0 } },
-          h('legend', { style: styles.legend }, t.auth),
-          h('div', { style: styles.hint }, t.authHint),
-          AUTH_ENV.map((key) => h('div', { key, style: styles.envRow },
-            h('div', { style: styles.label }, key),
-            h('input', {
-              style: styles.input,
-              type: key.includes('KEY') || key.includes('TOKEN') ? 'password' : 'text',
-              placeholder: key === 'CODEBUDDY_INTERNET_ENVIRONMENT' ? 'internal / ioa' : '',
-              value: form.env[key] ?? '',
-              onChange: (e) => setEnvKey(key, e.target.value),
-            }),
-            h('div'),
-          )),
+        h(Section, { title: t.authTitle, hint: t.authHint },
+          h('div', { style: S.panel },
+            AUTH_ENV.map(([key, enHint, zhHint, secret], index) => [
+              index === 0 ? null : h('div', { key: `${key}-d`, style: S.divider }),
+              h(Row, {
+                key,
+                label: key,
+                mono: true,
+                hint: t === COPY.zh ? zhHint : enHint,
+              }, h('input', {
+                style: S.input,
+                type: secret ? 'password' : 'text',
+                spellCheck: false, autoComplete: 'off', placeholder: '—',
+                value: form.env[key] ?? '',
+                onChange: e => setEnv(key, e.target.value),
+              })),
+            ]),
+          ),
         ),
 
-        h('fieldset', { style: { ...styles.group, border: 'none', margin: 0, padding: 0 } },
-          h('legend', { style: styles.legend }, t.env),
-          h('div', { style: styles.hint }, t.envHint),
-          envKeys.filter((k) => !AUTH_ENV.includes(k) && !MODEL_ENV.includes(k)).map((key) => h('div', { key, style: styles.envRow },
-            h('div', { style: styles.label }, key),
-            h('input', {
-              style: styles.input, value: form.env[key] ?? '',
-              onChange: (e) => setEnvKey(key, e.target.value),
-            }),
-            h('button', {
-              style: styles.button,
-              onClick: () => setForm((prev) => {
-                const env = { ...prev.env }
-                delete env[key]
-                return { ...prev, env }
+        h(Section, { title: t.envTitle, hint: t.envHint },
+          h('div', { style: S.panel },
+            customKeys.length === 0
+              ? h('div', { style: { ...S.hint, padding: '10px 0' } }, t.envEmpty)
+              : customKeys.map((key, index) => [
+                index === 0 ? null : h('div', { key: `${key}-d`, style: S.divider }),
+                h('div', { key, style: { ...S.field, gridTemplateColumns: 'minmax(140px, 190px) minmax(0, 1fr) auto' } },
+                  h('div', { style: { ...S.labelCol, paddingTop: 7 } },
+                    h('div', { style: S.labelMono }, key)),
+                  h('input', {
+                    style: S.input, value: form.env[key] ?? '', spellCheck: false,
+                    onChange: e => setEnv(key, e.target.value),
+                  }),
+                  h('button', {
+                    style: { ...S.btnSmall, marginTop: 3 },
+                    onClick: () => setForm(prev => {
+                      const env = { ...prev.env }
+                      delete env[key]
+                      return { ...prev, env }
+                    }),
+                  }, t.remove),
+                ),
+              ]),
+            h('div', { style: S.divider }),
+            h('div', { style: { display: 'flex', gap: 8, padding: '8px 0' } },
+              h('input', {
+                style: { ...S.input, fontFamily: 'var(--dsw-alias-font-mono, monospace)' },
+                placeholder: 'CODEBUDDY_…', spellCheck: false, value: newKey,
+                onChange: e => setNewKey(e.target.value),
+                onKeyDown: e => { if (e.key === 'Enter') { e.preventDefault(); addKey() } },
               }),
-            }, t.remove),
-          )),
-          h('div', { style: styles.row },
-            h('input', {
-              style: styles.input, placeholder: 'CODEBUDDY_…', value: newKey,
-              onChange: (e) => setNewKey(e.target.value),
-            }),
-            h('button', { style: styles.button, onClick: addEnv }, t.addEnv),
+              h('button', { style: S.btnSmall, onClick: addKey }, t.envAdd),
+            ),
           ),
         ),
 
-        h('fieldset', { style: { ...styles.group, border: 'none', margin: 0, padding: 0 } },
-          h('legend', { style: styles.legend }, t.permission),
-          h(Field, { label: t.permission, hint: t.permissionHint },
-            h('select', {
-              style: styles.select, value: form.permissionMode,
-              onChange: (e) => setForm({ ...form, permissionMode: e.target.value }),
-            }, state.permissionModes.map((mode) => h('option', { key: mode, value: mode }, mode)))),
-          h(Field, { label: t.tools, hint: t.toolsHint },
-            h('input', {
-              style: styles.input, value: form.tools,
-              onChange: (e) => setForm({ ...form, tools: e.target.value }),
-            })),
-          h(Field, { label: t.timeout },
-            h('input', {
-              style: styles.input, type: 'number', value: form.timeoutMs,
-              onChange: (e) => setForm({ ...form, timeoutMs: Number(e.target.value) }),
-            })),
+        h(Section, { title: t.permTitle },
+          h('div', { style: S.panel },
+            h(Row, { label: t.permission, hint: t.permissionHint },
+              h('select', {
+                style: S.select, value: form.permissionMode,
+                onChange: e => setField('permissionMode', e.target.value),
+              }, state.permissionModes.map(mode => h('option', { key: mode, value: mode }, mode)))),
+            h('div', { style: S.divider }),
+            h(Row, { label: t.tools, hint: t.toolsHint },
+              h('input', {
+                style: S.input, value: form.tools, spellCheck: false, placeholder: '—',
+                onChange: e => setField('tools', e.target.value),
+              })),
+            h('div', { style: S.divider }),
+            h(Row, { label: t.timeout },
+              h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+                h('input', {
+                  style: S.input, type: 'number', min: 1, step: 1000,
+                  value: form.timeoutMs,
+                  onChange: e => setField('timeoutMs', Number(e.target.value)),
+                }),
+                h('span', { style: S.hint }, t.timeoutUnit),
+              )),
+          ),
         ),
 
-        h('div', { style: styles.actions },
-          h('button', { style: styles.primary, onClick: save, disabled: status.kind === 'saving' },
+        h('div', { style: S.footer },
+          h('button', { style: S.btn(true), onClick: save, disabled: status.kind === 'saving' },
             status.kind === 'saving' ? t.saving : t.save),
-          status.kind === 'saved' ? h('span', { style: styles.hint }, t.saved) : null,
-          status.kind === 'error' ? h('span', { style: styles.badge(false) }, status.message) : null,
+          status.kind === 'saved' ? h('span', { style: S.status(true) },
+            h('span', { style: S.dot(true) }), t.saved) : null,
+          status.kind === 'error' ? h('span', { style: S.error }, status.message) : null,
         ),
       )
     }
@@ -359,10 +451,7 @@ window.__ModuleLoader__.load({
           name: 'settings.section',
           id: 'subagent-codebuddy-code',
           order: 45,
-          label: () => (typeof navigator !== 'undefined' && navigator.language || '').toLowerCase().startsWith('zh')
-            ? 'CodeBuddy Code'
-            : 'CodeBuddy Code',
-          locale: NS,
+          label: () => 'CodeBuddy Code',
         }, SettingsPage))
       },
     }
