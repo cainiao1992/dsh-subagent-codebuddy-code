@@ -12,7 +12,7 @@
  */
 
 import { createRequire } from 'node:module'
-import { accessSync, constants } from 'node:fs'
+import { accessSync, constants, existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 /** Package that ships the CLI payload. */
@@ -24,46 +24,76 @@ const PAYLOAD = join('cli', 'bin', 'codebuddy')
 let cached
 
 /**
- * Resolve and verify the bundled CLI once.
+ * Candidate SDK package roots, ordered by preference.
  *
- * `exports` does not expose `package.json`, so resolve the SDK entry and walk
- * up to its package root. Both pnpm and npm layouts reduce to the same shape.
+ * Node resolution from this module is tried first. A Host loader may rewrite
+ * module URLs, so the profile's node_modules is probed as well — the SDK is a
+ * hard dependency, which is exactly where a package manager installs it.
+ * @returns {string[]} Existing candidate roots, may be empty.
+ */
+function candidateRoots() {
+  const roots = []
+
+  // 1) The documented profile layout: the SDK is a hard dependency, so the
+  // package manager installs it exactly here. This anchor survives a Host
+  // loader that rewrites module URLs.
+  if (process.env.DSH_PROFILE_DIR) {
+    roots.push(join(process.env.DSH_PROFILE_DIR, 'node_modules', '@tencent-ai', 'agent-sdk'))
+  }
+
+  // 2) Node resolution from this module.
+  try {
+    const require = createRequire(import.meta.url)
+    roots.push(dirname(require.resolve(SDK_PACKAGE)))
+  } catch {
+    // Node resolution failed; the walk below still applies.
+  }
+
+  // 3) Walk up from this module's own URL — covers a workspace layout where
+  // the payload sits in a nested node_modules beside the bundle.
+  let cursor = dirname(new URL(import.meta.url).pathname)
+  for (let depth = 0; depth < 6 && cursor !== dirname(cursor); depth += 1) {
+    roots.push(join(cursor, 'node_modules', '@tencent-ai', 'agent-sdk'))
+    if (cursor.endsWith('node_modules')) {
+      roots.push(join(cursor, '@tencent-ai', 'agent-sdk'))
+    }
+    cursor = dirname(cursor)
+  }
+
+  // Keep only roots that actually carry the payload, in preference order.
+  return roots.filter((root, index) => existsSync(join(root, PAYLOAD)) && roots.indexOf(root) === index)
+}
+
+/**
+ * Resolve and verify the bundled CLI once.
  * @returns {{path: string, sdkRoot: string}} Verified absolute paths.
- * @throws {Error} With the attempted path when the payload is missing.
+ * @throws {Error} With the searched roots when the payload is missing.
  */
 export function resolveBundledCli() {
   if (cached !== undefined) return cached
-  const require = createRequire(import.meta.url)
-  const { existsSync } = require('node:fs')
-  let from
-  try {
-    // Some DSH hosts reject a package.json subpath export; the entry module is
-    // always exported, so walking up from it is the stable route.
-    from = dirname(require.resolve(SDK_PACKAGE))
-  } catch (error) {
-    throw new Error(`cannot locate ${SDK_PACKAGE}: ${error instanceof Error ? error.message : String(error)}`)
-  }
-  // Walk up to the package root that actually carries the payload. Node's
-  // resolution already starts inside node_modules, so the first hit is the
-  // copy that `query()` itself would load.
-  let sdkRoot = dirname(from)
-  while (sdkRoot !== dirname(sdkRoot) && !existsSync(join(sdkRoot, PAYLOAD))) {
-    sdkRoot = dirname(sdkRoot)
-  }
-  if (!existsSync(join(sdkRoot, PAYLOAD))) {
-    throw new Error(`no ${PAYLOAD} found under ${from} or any of its parents`)
-  }
-  const path = join(sdkRoot, PAYLOAD)
-  try {
-    accessSync(path, constants.X_OK)
-  } catch {
+
+  const roots = candidateRoots()
+  if (roots.length === 0) {
     throw new Error(
-      `the CLI bundled with ${SDK_PACKAGE} is missing or not executable at ${path}; `
-      + 'reinstall the bundle so its dependency payload is restored',
+      `${SDK_PACKAGE} is not installed under any node_modules reachable from `
+      + `${dirname(new URL(import.meta.url).pathname)}; reinstall the bundle`,
     )
   }
-  cached = { path, sdkRoot }
-  return cached
+
+  for (const sdkRoot of roots) {
+    const path = join(sdkRoot, PAYLOAD)
+    try {
+      accessSync(path, constants.X_OK)
+      cached = { path, sdkRoot }
+      return cached
+    } catch {
+      // A root without an executable payload is skipped; the next one may work.
+    }
+  }
+  throw new Error(
+    `the CLI payload was not found or not executable in: ${roots.join(', ')}; `
+    + 'reinstall the bundle so its dependency payload is restored',
+  )
 }
 
 /**
