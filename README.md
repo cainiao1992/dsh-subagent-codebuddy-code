@@ -30,6 +30,31 @@ process range is terminated on every path once the run settles.
 ## Requirements
 
 - CodeBuddy Code CLI on `PATH` (`codebuddy`, or `cbc`), logged in natively.
+- If no `codebuddy` is on `PATH`, the plugin falls back to
+  `npx -y @tencent-ai/codebuddy-code`, which needs a working Node.js/npm
+  install. With neither available, a delegation fails at startup with a
+  configuration diagnostic instead of silently trying some other product.
+
+## Settings page
+
+After enabling the bundle, open **Settings → CodeBuddy Code**. The page covers:
+
+- **Environment check** — resolves the CLI exactly as a delegation would
+  (PATH first, then npx) and shows the effective argv, so a broken install is
+  visible before the first task runs.
+- **Model** — default model, thinking budget (`MAX_THINKING_TOKENS`) and
+  context window (`CODEBUDDY_AUTO_COMPACT_WINDOW`).
+- **🔐 Login and authentication** — `CODEBUDDY_API_KEY`,
+  `CODEBUDDY_AUTH_TOKEN`, `CODEBUDDY_CUSTOM_HEADERS`, `CODEBUDDY_BASE_URL`,
+  `CODEBUDDY_INTERNET_ENVIRONMENT`. See the
+  [IAM environment variables](https://www.codebuddy.cn/docs/cli/iam).
+- **Environment variables** — any additional `CODEBUDDY_*` entries.
+- **Permission mode**, native tool whitelist and run timeout.
+
+Saving writes to this plugin's row through the harness config editor, so values
+survive upgrades and stay in your own profile patch. Secrets entered there are
+stored in that patch as plain text; prefer the CLI's own login, or a
+`settings.json` indirection, when the profile file is not adequately protected.
 
 ## Configuration
 

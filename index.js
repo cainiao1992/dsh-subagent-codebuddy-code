@@ -10,12 +10,15 @@
 import { randomUUID } from 'node:crypto'
 import { accessSync, constants, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
+import { probeEnvironment, registerSettingsRoutes } from './settings.js'
 
 export const name = 'subagent-codebuddy-code'
 export const inject = ['subagents', 'subprocess']
 
 const DEFAULT_PROVIDER_NAME = 'codebuddy-code'
 const DEFAULT_BIN = 'codebuddy'
+const NPX_BIN = 'npx'
+const NPX_PACKAGE = '@tencent-ai/codebuddy-code'
 const DEFAULT_MODEL = ''
 const DEFAULT_PERMISSION_MODE = 'dontAsk'
 const DEFAULT_TOOLS = ''
@@ -233,14 +236,44 @@ function parseStdout(stdout) {
 }
 
 /**
+ * Resolve how the CodeBuddy CLI is launched: a `codebuddy` on PATH, else the
+ * npm-published package through `npx -y`. A machine with neither is a hard
+ * configuration failure, not a fallback to some other product.
+ * @param ctx - Cordis context carrying the subprocess seam.
+ * @param config - Resolved provider config.
+ * @param signal - Cancellation for the executable lookups.
+ * @returns Launch plan: resolved argv prefix and which route matched.
+ */
+async function resolveLaunch(ctx, config, signal) {
+  const failures = []
+  for (const candidate of [config.bin, NPX_BIN]) {
+    try {
+      const executable = await ctx.subprocess.resolveExecutable(candidate, config.env, signal)
+      return candidate === config.bin
+        ? { executable, base: [executable], via: 'path' }
+        : { executable, base: [executable, '-y', NPX_PACKAGE], via: 'npx' }
+    } catch (error) {
+      failures.push({ candidate, error })
+    }
+  }
+  throw new CodeBuddyFailure('query-start', 'unknown', {}, new AggregateError(
+    failures.map(({ candidate, error }) => new Error(
+      `"${candidate}" was not found: ${error instanceof Error ? error.message : String(error)}`,
+    )),
+    `CodeBuddy Code CLI is unavailable: neither "${config.bin}" nor "${NPX_BIN}" could be resolved; `
+      + 'install Node.js (npm/npx) or put the CodeBuddy CLI on PATH',
+  ))
+}
+
+/**
  * Build the exact CLI argv for one unattended run.
- * @param {string} executable - Resolved CLI executable path.
+ * @param {readonly string[]} base - Executable prefix from {@link resolveLaunch}.
  * @param {object} config - Resolved provider config.
  * @returns {readonly string[]} Fully specified argv.
  */
-function buildArgv(executable, config) {
+function buildArgv(base, config) {
   return [
-    executable,
+    ...base,
     '--print',
     '--output-format', 'json',
     '--input-format', 'text',
@@ -275,29 +308,74 @@ function readStdout(collected) {
  */
 export function apply(ctx, raw) {
   const config = resolveConfig(raw)
+  // The settings page writes through the config editor, which restarts this
+  // plugin for ordinary fields; a live write is still read from here so the
+  // probe and the next launch see it without waiting for a reload.
+  let current = config
+  const currentConfig = () => current
+
+  const persist = async (patch) => {
+    const entry = ctx.fiber?.entry
+    const editor = ctx.get?.('configEditor')
+    if (entry === undefined || editor === undefined) {
+      throw new Error('this profile cannot save plugin configuration')
+    }
+    // The editor resolves with void: keep the candidate locally so the page
+    // reflects what was written before the Loader restarts this plugin.
+    let written
+    await editor.edit(entry, (existing) => {
+      written = { ...existing, ...patch }
+      return written
+    })
+    current = resolveConfig(written ?? { ...raw, ...patch })
+    return current
+  }
+
+  // Settings routes are optional: a profile without a web server still
+  // registers the provider and simply has no configuration page.
+  ctx.inject(['webServer'], webCtx => registerSettingsRoutes(webCtx, {
+    current: currentConfig,
+    persist,
+    probe: signal => probeEnvironment(ctx, current, signal),
+    logger: (format, ...args) => {
+      try {
+        ctx.logger?.warn?.(format, ...args)
+      } catch {
+        // Route diagnostics cannot fail the request.
+      }
+    },
+  }))
 
   ctx.subagents.registerProvider({
+    // The registry name is fixed at activation; a settings save restarts the
+    // plugin for ordinary fields, which re-registers under the new one.
     name: config.providerName,
     capabilities: NO_START_CAPABILITIES,
     inheritsParentContext: false,
 
     /** @param {object} request - Resolved shared subagent start request. */
     async start(request) {
+      // One snapshot per run: a settings save mid-run must not change the
+      // budget or environment of a child already being launched.
+      const runConfig = currentConfig()
       const prompt = textTask(request.prompt)
       if (request.signal.aborted) {
         throw new Error('subagent-codebuddy-code: request was aborted before CLI startup')
       }
 
       const cwd = assertUsableCwd(request.cwd)
+      let launch
       let argv
       try {
-        const resolved = await ctx.subprocess.resolveExecutable(config.bin, config.env, request.signal)
-        argv = buildArgv(resolved, config)
+        launch = await resolveLaunch(ctx, runConfig, request.signal)
+        argv = buildArgv(launch.base, runConfig)
       } catch (error) {
         if (request.signal.aborted) {
           throw new Error('subagent-codebuddy-code: request was aborted before CLI startup')
         }
-        throw new CodeBuddyFailure('query-start', 'unknown', {}, error)
+        throw error instanceof CodeBuddyFailure
+          ? error
+          : new CodeBuddyFailure('query-start', 'unknown', {}, error)
       }
       if (request.signal.aborted) {
         throw new Error('subagent-codebuddy-code: request was aborted before CLI startup')
@@ -316,7 +394,7 @@ export function apply(ctx, raw) {
         try {
           ctx.logger?.warn?.(
             'subagent-codebuddy-code "%s": child run failed: %s',
-            config.providerName, error?.message ?? String(error),
+            runConfig.providerName, error?.message ?? String(error),
           )
         } catch {
           // Host diagnostics are best effort only.
@@ -327,8 +405,8 @@ export function apply(ctx, raw) {
       const timeout = new Promise((_, reject) => {
         timeoutTimer = setTimeout(() => {
           controller.abort(new Error('subagent-codebuddy-code: run timed out'))
-          reject(new CodeBuddyFailure('query-run', 'timeout', {}, new Error(`exceeded ${config.timeoutMs}ms`)))
-        }, config.timeoutMs)
+          reject(new CodeBuddyFailure('query-run', 'timeout', {}, new Error(`exceeded ${runConfig.timeoutMs}ms`)))
+        }, runConfig.timeoutMs)
       })
       void timeout.catch(() => {})
 
@@ -339,11 +417,11 @@ export function apply(ctx, raw) {
           cwd,
           stdio: {
             stdin: { data: prompt },
-            stdout: { maxBytes: config.maxStdoutBytes },
-            stderr: { maxBytes: config.maxStderrBytes },
+            stdout: { maxBytes: runConfig.maxStdoutBytes },
+            stderr: { maxBytes: runConfig.maxStderrBytes },
           },
-          graceMs: config.disposeGraceMs,
-          env: config.env,
+          graceMs: runConfig.disposeGraceMs,
+          env: runConfig.env,
           signal: controller.signal,
         })
       } catch (error) {
