@@ -170,7 +170,6 @@ window.__ModuleLoader__.load({
 
     /** Reasoning-effort levels the CLI accepts for `--effort`. */
     const EFFORTS = [
-      { value: '', zh: '跟随模型默认', en: 'Model default' },
       { value: 'minimal', zh: 'minimal — 最少', en: 'minimal' },
       { value: 'low', zh: 'low — 低', en: 'low' },
       { value: 'medium', zh: 'medium — 中', en: 'medium' },
@@ -473,14 +472,12 @@ window.__ModuleLoader__.load({
 
       const describe = (model) => {
         const bits = []
-        if (model.vendor) bits.push(model.vendor)
         if (model.maxInputTokens) {
-          // 1M is the round number a catalogue usually means; rounding to 1049k
-          // would read as a typo.
           const tokens = model.maxInputTokens
-          bits.push(tokens >= 1_000_000 ? `${+(tokens / 1_048_576).toFixed(1)}M ctx` : `${Math.round(tokens / 1000)}k ctx`)
+          bits.push(tokens >= 1_000_000 ? `${+(tokens / 1_000_000).toFixed(1)}M` : `${Math.round(tokens / 1000)}k`)
         }
-        if (model.reasoning) bits.push('reasoning')
+        if (model.reasoning && model.efforts.length > 0) bits.push(model.efforts.join('/'))
+        if (model.credits) bits.push(model.credits)
         return bits.join(' · ')
       }
 
@@ -705,6 +702,18 @@ window.__ModuleLoader__.load({
       // for the enterprise address, unusable.
       const shownAuthKeys = AUTH_ORDER.filter(key =>
         region.required.includes(key) || region.optional.includes(key) || key === 'CODEBUDDY_CUSTOM_HEADERS')
+      // The levels the selected model accepts, from the ACP catalogue. Without
+      // a selection the CLI applies the model's own default, so only that
+      // choice is offered.
+      const pickedModel = catalog.models.find(model => model.id === form.model)
+      const availableEfforts = pickedModel?.efforts ?? []
+      const effortChoices = [
+        { value: '', zh: '跟随模型默认', en: 'Model default' },
+        ...EFFORTS.filter(item => availableEfforts.includes(item.value)),
+      ]
+      const reasoningHint = pickedModel === undefined ? t.reasoningHint
+        : availableEfforts.length === 0 ? (zh ? '该模型不支持思考等级。' : 'This model takes no reasoning level.')
+          : (zh ? `${pickedModel.name} 支持：${availableEfforts.join(' / ')}` : `${pickedModel.name} accepts ${availableEfforts.join(' / ')}`)
       const customKeys = Object.keys(form.env)
         .filter(k => k !== REGION_KEY && !AUTH_ORDER.includes(k)).sort()
       const probeOk = probe?.ready === true
@@ -759,11 +768,11 @@ window.__ModuleLoader__.load({
                 onChange: next => setField('model', next),
               })),
             h('div', { style: S.divider }),
-            h(Row, { label: t.reasoning, hint: t.reasoningHint },
+            h(Row, { label: t.reasoning, hint: reasoningHint },
               h('select', {
                 style: S.select, value: form.effort ?? '',
                 onChange: e => setField('effort', e.target.value),
-              }, EFFORTS.map(item => h('option', { key: item.value || 'default', value: item.value },
+              }, effortChoices.map(item => h('option', { key: item.value || 'default', value: item.value },
                 zh ? item.zh : item.en)))),
             h('div', { style: S.divider }),
             h(Row, { label: t.context, hint: t.contextHint },

@@ -10,7 +10,7 @@
 import { randomUUID } from 'node:crypto'
 import { accessSync, constants, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
-import { probeEnvironment, readModelCatalog, registerSettingsRoutes } from './settings.js'
+import { probeEnvironment, readAcpModelCatalog, registerSettingsRoutes } from './settings.js'
 
 export const name = 'subagent-codebuddy-code'
 export const inject = ['subagents', 'subprocess']
@@ -356,7 +356,21 @@ export function apply(ctx, raw) {
     current: currentConfig,
     persist,
     probe: signal => probeEnvironment(ctx, current, signal),
-    models: () => readModelCatalog(),
+    models: async (configForCatalog) => {
+      // Reuse the same resolution a delegation would use, so the page reports
+      // the catalogue of the CLI that will actually run the task.
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(new Error('timed out')), 30_000)
+      try {
+        const launch = await resolveLaunch(ctx, configForCatalog, controller.signal)
+        const catalog = await readAcpModelCatalog({
+          base: launch.base, cwd: process.cwd(), env: configForCatalog.env,
+        }, controller.signal)
+        return { ...catalog, via: launch.via }
+      } finally {
+        clearTimeout(timer)
+      }
+    },
     logger: (format, ...args) => {
       try {
         ctx.logger?.warn?.(format, ...args)

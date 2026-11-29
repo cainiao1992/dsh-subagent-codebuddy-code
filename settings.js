@@ -42,67 +42,92 @@ export const PERMISSION_MODES = [
 ]
 
 /**
- * Read the model catalogue the CLI itself would use: the user's
- * `models.json` when present, merged with the names the user has already
- * selected in `settings.json` (built-in models that file never lists).
- * A missing or malformed file yields an empty catalogue instead of failing
- * the page — the CLI remains authoritative at run time.
- * @returns {Promise<{models: object[], source: string[]}>} Catalogue and the files it came from.
+ * Ask a short-lived ACP session for the model catalogue.
+ *
+ * `~/.codebuddy/models.json` lists only the user's custom models, so it cannot
+ * answer "which models can I choose". The CLI exposes the real list on the
+ * `session/new` reply, together with each model's context window and the
+ * reasoning levels it accepts — exactly what the settings page needs.
+ *
+ * @param {object} parts - Resolved CLI launch and environment.
+ * @param {readonly string[]} parts.base - Executable prefix (already resolved).
+ * @param {string} parts.cwd - Directory the throwaway session runs in.
+ * @param {object} parts.env - Explicit environment overlay.
+ * @param {AbortSignal} signal - Bound on the whole exchange.
+ * @returns {Promise<{models: object[], currentModelId?: string}>} Catalogue.
  */
-export async function readModelCatalog() {
-  const { readFile } = await import('node:fs/promises')
-  const { homedir } = await import('node:os')
-  const { join } = await import('node:path')
-  const home = process.env.CODEBUDDY_CONFIG_DIR || join(homedir(), '.codebuddy')
-  const sources = []
-  const models = []
-  const seen = new Set()
+export async function readAcpModelCatalog(parts, signal) {
+  const { spawn } = await import('node:child_process')
+  const child = spawn(parts.base[0], [...parts.base.slice(1), '--acp', '--acp-transport', 'stdio'], {
+    cwd: parts.cwd,
+    env: { ...process.env, ...parts.env },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  })
 
-  const add = (model) => {
-    const key = `${model.id}\u0000${model.maxInputTokens ?? ''}`
-    if (seen.has(key)) return
-    seen.add(key)
-    models.push(model)
+  let settled = false
+  const cleanup = () => {
+    if (settled) return
+    settled = true
+    try { child.kill('SIGTERM') } catch { /* already gone */ }
   }
+  return new Promise((resolve, reject) => {
+    const frames = []
+    let buffer = ''
+    const finish = (error, value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      try { child.kill('SIGTERM') } catch { /* already gone */ }
+      if (error !== undefined) reject(error)
+      else resolve(value)
+    }
+    const timer = setTimeout(() => finish(new Error('ACP model catalogue timed out')), 25_000)
+    timer.unref?.()
+    signal?.addEventListener('abort', () => finish(new Error('cancelled')), { once: true })
 
-  try {
-    const raw = await readFile(join(home, 'models.json'), 'utf8')
-    const parsed = JSON.parse(raw)
-    for (const model of parsed?.models ?? []) {
-      if (typeof model?.id !== 'string' || model.id === '') continue
-      add({
-        id: model.id,
-        name: typeof model.name === 'string' && model.name !== '' ? model.name : model.id,
-        vendor: typeof model.vendor === 'string' ? model.vendor : undefined,
-        maxInputTokens: Number.isFinite(model.maxInputTokens) ? model.maxInputTokens : undefined,
-        maxOutputTokens: Number.isFinite(model.maxOutputTokens) ? model.maxOutputTokens : undefined,
-        reasoning: model.supportsReasoning === true,
-        defaultEffort: typeof model.reasoning?.defaultEffort === 'string' ? model.reasoning.defaultEffort : undefined,
-        custom: true,
+    child.on('error', error => finish(error))
+    child.stdin.on('error', () => { /* the reply path reports the real failure */ })
+    child.stdout.on('data', (chunk) => {
+      buffer += chunk.toString('utf8')
+      let index
+      while ((index = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, index).trim()
+        buffer = buffer.slice(index + 1)
+        if (line === '') continue
+        try { frames.push(JSON.parse(line)) } catch { /* not a protocol frame */ }
+      }
+      const reply = frames.find(frame => frame.id === 2)
+      if (reply === undefined) return
+      const available = reply.result?.models?.availableModels
+      if (!Array.isArray(available)) {
+        finish(new Error('ACP reply carried no model list'))
+        return
+      }
+      finish(undefined, {
+        currentModelId: reply.result?.models?.currentModelId,
+        models: available.map((model) => ({
+          id: String(model.modelId),
+          name: typeof model.name === 'string' && model.name !== '' ? model.name : String(model.modelId),
+          credits: typeof model.description === 'string' ? model.description : undefined,
+          maxInputTokens: Number.isFinite(model._meta?.maxInputTokens) ? model._meta.maxInputTokens : undefined,
+          reasoning: model._meta?.supportsReasoning === true,
+          efforts: Array.isArray(model._meta?.effortOptions)
+            ? model._meta.effortOptions.map(option => String(option.value))
+            : [],
+          custom: String(model.modelId).startsWith('custom-local:'),
+        })),
       })
-    }
-    sources.push(join(home, 'models.json'))
-  } catch {
-    // A user with no custom models has no file; that is not an error.
-  }
+    })
 
-  try {
-    const raw = await readFile(join(home, 'settings.json'), 'utf8')
-    const parsed = JSON.parse(raw)
-    const known = new Set(models.map(model => model.id))
-    const named = [parsed?.model, ...Object.values(parsed?.variantModels ?? {})]
-      .filter(value => typeof value === 'string' && value !== '')
-    for (const id of named) {
-      if (known.has(id)) continue
-      known.add(id)
-      add({ id, name: id, custom: false })
-    }
-    sources.push(join(home, 'settings.json'))
-  } catch {
-    // Same: an unreadable settings file only means fewer suggestions.
-  }
-
-  return { models, source: sources, selected: undefined }
+    const send = payload => child.stdin.write(`${JSON.stringify(payload)}\n`)
+    send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: 1, clientCapabilities: {} } })
+    // The CLI answers session/new only after initialize settles; a short delay
+    // keeps the two requests from racing on older builds.
+    setTimeout(() => {
+      if (settled) return
+      send({ jsonrpc: '2.0', id: 2, method: 'session/new', params: { cwd: parts.cwd, mcpServers: [] } })
+    }, 1_200).unref?.()
+  }).finally(cleanup)
 }
 
 /**
@@ -318,8 +343,8 @@ export function registerSettingsRoutes(webCtx, parts) {
       sendJson(res, 405, { error: 'method not allowed' })
       return
     }
-    const catalog = await parts.models()
     const current = parts.current()
+    const catalog = await parts.models(current)
     sendJson(res, 200, { ...catalog, currentModel: current.model })
   })
 
