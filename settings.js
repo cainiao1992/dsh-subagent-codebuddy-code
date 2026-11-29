@@ -12,8 +12,8 @@ import {
   ALL_TOOLS,
   ALLOWED_ENV_KEYS,
   AUTH_ENV_KEYS,
-  CONTEXT_WINDOWS,
-  EFFORTS,
+  CONTEXT_WINDOW_OPTIONS,
+  EFFORT_OPTIONS,
   EDITABLE_KEYS,
   MODEL_ENV_KEYS,
   PERMISSION_MODES,
@@ -195,8 +195,8 @@ export function registerSettingsRoutes(webCtx, parts) {
       permissionModes: PERMISSION_MODES,
       regions: REGIONS,
       toolGroups: TOOL_GROUPS,
-      efforts: ['', ...EFFORTS],
-      contextWindows: CONTEXT_WINDOWS,
+      efforts: EFFORT_OPTIONS,
+      contextWindows: CONTEXT_WINDOW_OPTIONS,
       allTools: ALL_TOOLS,
     })
   })

@@ -23,11 +23,30 @@ export const PERMISSION_MODES = [
 /** Reasoning levels accepted by `--effort`. */
 export const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 
+/** Reasoning levels with display labels, including the model default. */
+export const EFFORT_OPTIONS = [
+  { value: '', zh: '跟随模型默认', en: 'Model default' },
+  { value: 'minimal', zh: 'minimal — 最少', en: 'minimal' },
+  { value: 'low', zh: 'low — 低', en: 'low' },
+  { value: 'medium', zh: 'medium — 中', en: 'medium' },
+  { value: 'high', zh: 'high — 高', en: 'high' },
+  { value: 'xhigh', zh: 'xhigh — 很高', en: 'xhigh' },
+  { value: 'max', zh: 'max — 最高', en: 'max' },
+]
+
 /**
- * Auto-compact windows offered by the settings page. The CLI clamps the value
- * to 100k–1M, so the list stays inside that range.
+ * Auto-compact windows offered by the settings page, with labels. The CLI
+ * clamps the value to 100k–1M, so the list stays inside that range.
  */
-export const CONTEXT_WINDOWS = ['', 'auto', '200k', '400k', '600k', '800k', '1m']
+export const CONTEXT_WINDOW_OPTIONS = [
+  { value: '', zh: '跟随模型窗口', en: 'Model window' },
+  { value: 'auto', zh: 'auto（自动）', en: 'auto' },
+  { value: '200k', zh: '200k', en: '200k' },
+  { value: '400k', zh: '400k', en: '400k' },
+  { value: '600k', zh: '600k', en: '600k' },
+  { value: '800k', zh: '800k', en: '800k' },
+  { value: '1m', zh: '1m（上限）', en: '1m (maximum)' },
+]
 
 /**
  * Deployment regions and the credentials each one actually needs. An empty

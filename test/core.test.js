@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 
 import {
   ALL_TOOLS,
-  CONTEXT_WINDOWS,
+  CONTEXT_WINDOW_OPTIONS,
   EFFORTS,
   FIELDS,
   PERMISSION_MODES,
@@ -180,7 +180,7 @@ test('maskSecret keeps a short suffix and isMasked recognises it', async () => {
 test('shared enums are consistent', () => {
   assert.ok(PERMISSION_MODES.includes(FIELDS.permissionMode.default))
   assert.ok(FIELDS.effort.enum.includes('') && EFFORTS.every(e => FIELDS.effort.enum.includes(e)))
-  assert.ok(CONTEXT_WINDOWS.includes(''))
+  assert.ok(CONTEXT_WINDOW_OPTIONS.some(o => o.value === ''))
   assert.ok(REGIONS.every(region => region.required.every(key => key.startsWith('CODEBUDDY'))))
   assert.ok(ALL_TOOLS.length > 20)
   assert.ok(new Set(ALL_TOOLS).size === ALL_TOOLS.length, 'no duplicate tools')
@@ -211,4 +211,16 @@ test('settingsPatch documents the json content-type contract', async () => {
   // The route guard is enforced at the HTTP layer; this pins the expectation.
   const { ROUTE_PREFIX } = await import('../settings.js')
   assert.equal(ROUTE_PREFIX, '/dsh-codebuddy-code')
+})
+
+test('state enum payloads carry value/label shape the page renders', async () => {
+  const { EFFORT_OPTIONS, CONTEXT_WINDOW_OPTIONS, REGIONS, TOOL_GROUPS } = await import('../shared.js')
+  for (const list of [EFFORT_OPTIONS, CONTEXT_WINDOW_OPTIONS, REGIONS]) {
+    for (const option of list) {
+      assert.ok(typeof option.value === 'string', 'value')
+      assert.ok(typeof option.zh === 'string' && option.zh.length > 0, 'zh label')
+      assert.ok(typeof option.en === 'string' && option.en.length > 0, 'en label')
+    }
+  }
+  assert.ok(TOOL_GROUPS.every(g => typeof g.id === 'string' && g.tools.length > 0))
 })
