@@ -36,6 +36,10 @@ window.__ModuleLoader__.load({
         title: 'CodeBuddy Code',
         subtitle: 'Model, authentication, permissions and CLI environment for the CodeBuddy subagent.',
         cliBroken: 'The CodeBuddy CLI payload is missing; reinstall the bundle before delegating.',
+        accountTitle: 'Account',
+        accountHint: 'Read from the CLI login. No secret is shown or stored here.',
+        accountNone: 'Not signed in, or the CLI could not be started.',
+        accountRetry: '…',
         modelTitle: 'Model',
         model: 'Default model',
         modelHint: 'Read from the CLI catalogue; reload to refresh.',
@@ -92,6 +96,10 @@ window.__ModuleLoader__.load({
         title: 'CodeBuddy Code',
         subtitle: '配置 CodeBuddy 子智能体的模型、登录认证、权限与 CLI 环境。',
         cliBroken: '未找到 CodeBuddy CLI 载荷；重新安装本插件前委派任务会失败。',
+        accountTitle: '账户',
+        accountHint: '读取自 CLI 登录态。此处不展示、不保存任何密钥。',
+        accountNone: '未登录，或 CLI 未能启动。',
+        accountRetry: '…',
         modelTitle: '模型',
         model: '默认模型',
         modelHint: '从 CLI 模型目录读取，可点「重新读取」刷新。',
@@ -570,6 +578,7 @@ window.__ModuleLoader__.load({
       const [status, setStatus] = useState({ kind: 'idle' })
       const [newKey, setNewKey] = useState('')
       const [catalog, setCatalog] = useState({ models: [], loading: true })
+      const [account, setAccount] = useState(null)
       const [login, setLogin] = useState({ state: 'idle' })
 
       const loadModels = useCallback(async () => {
@@ -583,6 +592,12 @@ window.__ModuleLoader__.load({
       }, [])
 
       useEffect(() => { void loadModels() }, [loadModels])
+
+      const loadAccount = useCallback(async () => {
+        try { setAccount(await jsonFetch('/account', { method: 'POST' })) }
+        catch (error) { setAccount({ ok: false, error: error.message }) }
+      }, [])
+      useEffect(() => { void loadAccount() }, [loadAccount])
 
       useEffect(() => {
         let cancelled = false
@@ -722,6 +737,15 @@ window.__ModuleLoader__.load({
         state.cli?.ok === false
           ? h('div', { style: { ...S.error, whiteSpace: 'pre-wrap' } }, `${t.cliBroken}\n${state.cli.error}`)
           : null,
+
+        h(Section, { title: t.accountTitle, hint: t.accountHint },
+          account === null ? h('div', { style: S.hint }, t.loading)
+            : !account.ok ? h('div', { style: { ...S.hint, color: 'var(--dsw-alias-state-error-primary)' } }, account.error)
+              : h('div', { style: S.panel },
+                  h(Row, { label: zh ? '昵称' : 'Nickname' }, h('div', { style: S.label }, account.nickname ?? '—')),
+                  h('div', { style: S.divider }),
+                  h(Row, { label: zh ? '类型' : 'Type' }, h('div', { style: S.label }, account.type ?? '—')),
+                )),
 
         h(Section, { title: t.modelTitle },
           h('div', { style: S.panel },

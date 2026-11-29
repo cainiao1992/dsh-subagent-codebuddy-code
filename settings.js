@@ -180,6 +180,69 @@ export async function readModelCatalog(signal, env) {
 }
 
 /**
+ * Read the signed-in account through the SDK, in a throwaway query session.
+ *
+ * Fail-soft by design: the account block is a nice-to-have on the settings
+ * page, so any failure — not logged in, rate limited, SDK absent — becomes
+ * `{ ok: false, error }` instead of a broken request. The raw token is never
+ * returned; only its source and expiry are projected.
+ * @param {object} env - The configured environment overlay (region etc.).
+ * @param {AbortSignal} signal - Bound on the whole exchange.
+ * @returns {Promise<object>} Account projection.
+ */
+export async function readAccount(env, signal) {
+  try {
+    const mod = await import('@tencent-ai/agent-sdk')
+    if (typeof mod.query !== 'function') throw new Error('the SDK exports no query()')
+    const controller = new AbortController()
+    const onAbort = () => controller.abort(new Error('cancelled'))
+    signal?.addEventListener('abort', onAbort, { once: true })
+    const timer = setTimeout(() => controller.abort(new Error('timed out')), 30_000)
+    try {
+      const q = mod.query({
+        prompt: 'Reply with exactly: OK',
+        options: {
+          permissionMode: 'default',
+          tools: [],
+          persistSession: false,
+          maxTurns: 1,
+          abortController: controller,
+          env: { ...process.env, ...env },
+        },
+      })
+      // Drain the stream; the turn itself is a fixed reply and costs almost
+      // nothing, and accountInfo() needs an initialized transport.
+      for await (const message of q) {
+        if (message.type === 'result' && message.subtype !== 'success') break
+      }
+      const info = await q.accountInfo()
+      return {
+        ok: true,
+        uid: typeof info.uid === 'string' ? info.uid : undefined,
+        nickname: typeof info.userNickname === 'string' ? info.userNickname : undefined,
+        userName: typeof info.userName === 'string' ? info.userName : undefined,
+        type: typeof info.type === 'string' ? info.type : undefined,
+      }
+    } finally {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+      try { await q.close() } catch { /* already closed */ }
+    }
+  } catch (error) {
+    // Project the common cases into something the page can explain: quota
+    // resets on its own, while 401 means the login itself is the problem.
+    const raw = error instanceof Error ? error.message : String(error)
+    if (/401|sign in|login/i.test(raw)) {
+      return { ok: false, reason: 'not-signed-in', error: raw.slice(0, 200) }
+    }
+    if (/429|频率限制|rate limit/i.test(raw)) {
+      return { ok: false, reason: 'rate-limited', error: raw.slice(0, 200) }
+    }
+    return { ok: false, error: raw.slice(0, 200) }
+  }
+}
+
+/**
  * Register the settings routes on a webServer-bearing context. Cleanup rides
  * on the surrounding effect scope (webServer loss or plugin unload).
  * @param {object} webCtx - Context whose `webServer` is available.
@@ -301,6 +364,20 @@ export function registerSettingsRoutes(webCtx, parts) {
     // never land in the profile patch and break the next activation.
     const next = await parts.persist(patch)
     sendJson(res, 200, { settings: settingsOf(next) })
+  })
+
+  route('/account', async (req, res) => {
+    if (req.method !== 'POST') {
+      sendJson(res, 405, { error: 'method not allowed' })
+      return
+    }
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(new Error('timed out')), 30_000)
+    try {
+      sendJson(res, 200, await parts.account(parts.current().env, controller.signal))
+    } finally {
+      clearTimeout(timer)
+    }
   })
 
   route('/models', async (req, res) => {

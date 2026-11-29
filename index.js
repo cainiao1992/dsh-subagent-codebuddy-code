@@ -19,7 +19,7 @@ import { randomUUID } from 'node:crypto'
 import { accessSync, constants, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { resolveBundledCli, SDK_PACKAGE } from './cli.js'
-import { registerSettingsRoutes } from './settings.js'
+import { readAccount, registerSettingsRoutes } from './settings.js'
 import { resolveConfig, withoutCredentialEnv } from './shared.js'
 
 export const name = 'subagent-codebuddy-code'
@@ -212,6 +212,7 @@ export function apply(ctx, raw) {
   ctx.inject(['webServer'], webCtx => registerSettingsRoutes(webCtx, {
     current: currentConfig,
     persist,
+    account: (env) => readAccount(env, new AbortController().signal),
     logger: (format, ...args) => {
       try {
         ctx.logger?.warn?.(format, ...args)
