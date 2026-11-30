@@ -768,7 +768,7 @@ window.__ModuleLoader__.load({
                   h(Row, { label: zh ? '类型' : 'Type' }, h('div', { style: S.label }, account.type ?? '—')),
                 )),
           account?.balance?.ok === true
-            ? h('div', { style: { ...S.panel, marginTop: 8 } },
+            ? h('div', { style: S.panel },
                 h(Row, { label: zh ? '积分余额' : 'Credit balance' },
                   h('div', { style: S.label },
                     zh
