@@ -38,7 +38,7 @@ import {
   maskSecret,
   checkField,
 } from './shared.js'
-import { readBalance } from './billing.js'
+import { readBalance, readExpiringCredits } from './billing.js'
 import { loadSdkModule } from './cli.js'
 import { describeBundledCli, resolveBundledCli } from './cli.js'
 
@@ -221,9 +221,16 @@ export async function readAccount(env, signal) {
     }
     // The credits balance lives on the official billing endpoint, not in the
     // SDK. The handshake token authorizes the read and stays inside the Host.
-    result.balance = uid !== undefined && token !== undefined
-      ? await readBalance({ token, uid }, signal)
-      : { ok: false, reason: 'unavailable', error: 'the handshake carried no billing credentials' }
+    if (uid !== undefined && token !== undefined) {
+      const [balance, expiring] = await Promise.all([
+        readBalance({ token, uid }, signal),
+        readExpiringCredits({ token, uid }, signal),
+      ])
+      result.balance = balance
+      result.expiringCredits = expiring.ok ? { ok: true, remaining: expiring.remaining } : expiring
+    } else {
+      result.balance = { ok: false, reason: 'unavailable', error: 'the handshake carried no billing credentials' }
+    }
     return result
   } catch (error) {
     // Project the common cases into something the page can explain: quota

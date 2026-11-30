@@ -774,6 +774,11 @@ window.__ModuleLoader__.load({
                           ? `${Math.floor(account.balance.remaining)} / ${Math.floor(account.balance.total)}（已用 ${Math.floor(account.balance.used)}）`
                           : `${Math.floor(account.balance.remaining)} / ${Math.floor(account.balance.total)} (used ${Math.floor(account.balance.used)})`)),
                   ] : null,
+                  account?.expiringCredits?.ok === true ? [
+                    h('div', { key: 'expiring-d', style: S.divider }),
+                    h(Row, { key: 'expiring', label: zh ? '72 小时内到期' : 'Expiring in 72h' },
+                      h('div', { style: S.label }, `${Math.floor(account.expiringCredits.remaining)}${zh ? ' 积分' : ' credits'}`)),
+                  ] : null,
                 )),
 
         h(Section, { title: t.modelTitle },
