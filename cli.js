@@ -98,6 +98,32 @@ export function resolveBundledCli() {
 }
 
 /**
+ * Absolute path of the SDK's JavaScript entry, resolved from the same package
+ * root as the payload. Import the SDK through this path rather than by
+ * package name: the Host loader may cache a failed bare-specifier resolution
+ * from a previous install layout, and a file-path specifier is immune to
+ * that.
+ * @returns {string} Absolute entry path.
+ * @throws {Error} When the payload is missing (same as resolveBundledCli).
+ */
+export function sdkEntryPath() {
+  return join(resolveBundledCli().sdkRoot, 'lib', 'index.js')
+}
+
+/**
+ * Import the SDK module through its absolute entry path, normalizing the
+ * CJS/ESM interop shape.
+ * @returns {Promise<object>} The SDK module (query/createSession/... at top level).
+ */
+export async function loadSdkModule() {
+  const { pathToFileURL } = await import('node:url')
+  const mod = await import(pathToFileURL(sdkEntryPath()).href)
+  return mod.default?.query !== undefined || mod.default?.unstable_v2_createSession !== undefined
+    ? { ...mod.default, ...mod }
+    : mod
+}
+
+/**
  * Describe the payload for the settings page without throwing.
  * @returns {{ok: boolean, path?: string, error?: string}} Check result.
  */

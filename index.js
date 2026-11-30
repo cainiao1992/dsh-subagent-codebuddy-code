@@ -69,7 +69,7 @@ export function describeError(error) {
 /** Load the SDK's query function, preserving the original error as cause. */
 async function loadQuery() {
   try {
-    const mod = await import(SDK_PACKAGE)
+    const mod = await loadSdkModule()
     if (typeof mod.query !== 'function') throw new Error('the SDK exports no query()')
     return mod.query
   } catch (error) {

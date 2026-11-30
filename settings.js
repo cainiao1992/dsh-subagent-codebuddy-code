@@ -39,6 +39,7 @@ import {
   checkField,
 } from './shared.js'
 import { readBalance } from './billing.js'
+import { loadSdkModule } from './cli.js'
 import { describeBundledCli, resolveBundledCli } from './cli.js'
 
 /** Route prefix owned by this provider row. */
@@ -143,7 +144,7 @@ export function settingsPatch(body, current) {
  * 1.2s race and its unread stderr pipe.
  */
 export async function readModelCatalog(signal, env) {
-  const { unstable_v2_createSession: createSession } = await import('@tencent-ai/agent-sdk')
+  const { unstable_v2_createSession: createSession } = await loadSdkModule()
   const { path } = resolveBundledCli()
   const session = createSession({
     cwd: process.cwd(),
@@ -194,7 +195,7 @@ export async function readModelCatalog(signal, env) {
 export async function readAccount(env, signal) {
   let session
   try {
-    const mod = await import('@tencent-ai/agent-sdk')
+    const mod = await loadSdkModule()
     const { path } = resolveBundledCli()
     session = mod.unstable_v2_createSession({
       cwd: process.cwd(),
@@ -281,7 +282,7 @@ export function registerSettingsRoutes(webCtx, parts) {
   // stuck flow simply reaches its own timeout and settles as an error.
   async function runLogin() {
     try {
-      const { unstable_v2_authenticate: authenticate } = await import('@tencent-ai/agent-sdk')
+      const { unstable_v2_authenticate: authenticate } = await loadSdkModule()
       const { userinfo } = await authenticate({
         ...authOptions(),
         onAuthUrl: async (authState) => {
@@ -422,7 +423,7 @@ export function registerSettingsRoutes(webCtx, parts) {
       return
     }
     try {
-      const { unstable_v2_logout: logout } = await import('@tencent-ai/agent-sdk')
+      const { unstable_v2_logout: logout } = await loadSdkModule()
       await logout(authOptions())
       login.state = 'idle'
       login.userinfo = undefined

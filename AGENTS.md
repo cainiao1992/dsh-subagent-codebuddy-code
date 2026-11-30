@@ -33,6 +33,7 @@ DeepSeek Harness(DSH)组合包:一次性 CodeBuddy Code 子代理 provider。每
 ## 已知坑
 
 - SDK 用 `unstable_v2_*` API(`createSession` / `authenticate` / `logout`)——`^0.3.307` 只放行 patch 更新,升级后先跑测试;两个 API 的 `pathToCodeBuddyCode` 拼写不同(session 大写 B,authenticate 小写 b)
+- **SDK 一律经 `cli.js` 的 `loadSdkModule()` 导入**(按绝对 entry 路径)。不要写裸包名 `import('@tencent-ai/agent-sdk')`:ESM loader 会缓存解析失败——install 布局切换(link↔git clone)后,包明明在别处也会永远报 Cannot find package;绝对路径 specifier 不受缓存影响
 - `engines.dsh: ^0.2.3-alpha.2` 是 DSH 基线;patch 语义是**整行替换 config**,覆盖他层行要重述全部键
 - `cordis.patch.yml` 是 bundle 自带层,升级会被替换;用户自定义应写进自己 profile 的 patch
 - 浏览器登录状态是 Host 内存态(单流,`POST /login` 幂等兼作状态查询);账户信息用 `readAccount`(settings.js)——`createSession` + `transport.sendControlRequest({subtype:'initialize'})` 握手即可,零模型调用零额度;不要改回 `query()` 探针(会消耗额度,且限流期间完全不可用)
