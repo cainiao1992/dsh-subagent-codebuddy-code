@@ -33,7 +33,7 @@ window.__ModuleLoader__.load({
     const COPY = {
       // 每个键都成对出现：en 与 zh 同序。新增键时两份都要加。
       en: {
-        title: 'CodeBuddy Code',
+        title: 'CodeBuddy 子智能体',
         subtitle: 'Model, authentication, permissions and CLI environment for the CodeBuddy subagent.',
         cliBroken: 'The CodeBuddy CLI payload is missing; reinstall the bundle before delegating.',
         accountTitle: 'Account',
@@ -94,7 +94,7 @@ window.__ModuleLoader__.load({
         loading: 'Loading…',
       },
       zh: {
-        title: 'CodeBuddy Code',
+        title: 'CodeBuddy 子智能体',
         subtitle: '配置 CodeBuddy 子智能体的模型、登录认证、权限与 CLI 环境。',
         cliBroken: '未找到 CodeBuddy CLI 载荷；重新安装本插件前委派任务会失败。',
         accountTitle: '账户',
@@ -954,7 +954,7 @@ window.__ModuleLoader__.load({
           name: 'settings.section',
           id: 'subagent-codebuddy-code',
           order: 45,
-          label: () => 'CodeBuddy Code',
+          label: () => 'CodeBuddy 子智能体',
         }, SettingsPage))
       },
     }
