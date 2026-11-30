@@ -667,7 +667,7 @@ window.__ModuleLoader__.load({
           h('div', { style: S.subtitle }, status.kind === 'error' ? status.message : t.loading))
       }
 
-      const region = (state.regions ?? []).find(r => r.value === (form.env[REGION_KEY] ?? '')) ?? { required: [] }
+      const region = (state.regions ?? []).find(r => r.value === (form.env[REGION_KEY] ?? '')) ?? { required: [], optional: [] }
       const secretEnvKeys = new Set(state.secretEnvKeys ?? [])
       // Only the credentials this region can use; the rest would be noise or,
       // for the enterprise address, unusable.
@@ -766,19 +766,15 @@ window.__ModuleLoader__.load({
                   h(Row, { label: zh ? '昵称' : 'Nickname' }, h('div', { style: S.label }, account.nickname ?? '—')),
                   h('div', { style: S.divider }),
                   h(Row, { label: zh ? '类型' : 'Type' }, h('div', { style: S.label }, account.type ?? '—')),
+                  account?.balance?.ok === true ? [
+                    h('div', { key: 'balance-d', style: S.divider }),
+                    h(Row, { key: 'balance', label: zh ? '积分余额' : 'Credit balance' },
+                      h('div', { style: S.label },
+                        zh
+                          ? `${Math.floor(account.balance.remaining)} / ${Math.floor(account.balance.total)}（已用 ${Math.floor(account.balance.used)}）`
+                          : `${Math.floor(account.balance.remaining)} / ${Math.floor(account.balance.total)} (used ${Math.floor(account.balance.used)})`)),
+                  ] : null,
                 )),
-          account?.balance?.ok === true
-            ? h('div', { style: S.panel },
-                h(Row, { label: zh ? '积分余额' : 'Credit balance' },
-                  h('div', { style: S.label },
-                    zh
-                      ? `${Math.floor(account.balance.remaining)} / ${Math.floor(account.balance.total)}（已用 ${Math.floor(account.balance.used)}）`
-                      : `${Math.floor(account.balance.remaining)} / ${Math.floor(account.balance.total)} (used ${Math.floor(account.balance.used)})`)),
-              )
-            : account?.balance && !account.balance.ok
-              ? h('div', { style: { ...S.hint, marginTop: 6 } },
-                  zh ? `余额暂不可用：${account.balance.error}` : `Balance unavailable: ${account.balance.error}`)
-              : null,
 
         h(Section, { title: t.modelTitle },
           h('div', { style: S.panel },
