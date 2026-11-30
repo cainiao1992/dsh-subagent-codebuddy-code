@@ -771,7 +771,7 @@ window.__ModuleLoader__.load({
                     h(Row, { key: 'balance', label: zh ? '积分余额' : 'Credit balance' },
                       h('div', { style: S.label },
                         zh
-                          ? `${Math.floor(account.balance.remaining)} / ${Math.floor(account.balance.total)}（已用 ${Math.floor(account.balance.used)} 积分）`
+                          ? `${Math.floor(account.balance.remaining)} / ${Math.floor(account.balance.total)}（已用 ${Math.floor(account.balance.used)}）积分`
                           : `${Math.floor(account.balance.remaining)} / ${Math.floor(account.balance.total)} (used ${Math.floor(account.balance.used)} credits)`)),
                   ] : null,
                   account?.expiringCredits?.ok === true ? [
